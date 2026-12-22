@@ -56,12 +56,13 @@ internal object WaypointStore {
         val history = history(room, list)
         val before = history.now
         val to = (if (redo) history.redo() else history.undo()) ?: return null
+        val routes = RoomEditor.routes(room)
         // the same list: pages hold on to it
         list.clear()
         list.addAll(to.waypoints)
         RoomEditor.restoreDrafts(room, to.drafts)
         RoomEditor.onEdit(room, before.waypoints, to.waypoints, again = redo)
-        RoomEditor.checkRoute()
+        RoomEditor.checkRoute(routes)
         roomEdited(room)
         return if (redo) before.editTo(to) else to.editTo(before)
     }

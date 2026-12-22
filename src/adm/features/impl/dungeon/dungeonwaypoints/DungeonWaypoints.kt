@@ -4,7 +4,10 @@ import com.engineerclient.dungeon.BossWaypoints
 import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.roomeditor.RoomListScreen
+import com.engineerclient.roomeditor.RoomMark
+import com.engineerclient.roomeditor.RoomMarks
 import com.engineerclient.roomeditor.RoomPhotos
+import com.engineerclient.roomeditor.RouteHud
 import com.engineerclient.roomeditor.RouteView
 import com.github.stivais.commodore.parsers.CommandParsable
 import com.mojang.blaze3d.platform.InputConstants
@@ -54,6 +57,13 @@ object DungeonWaypoints : Module(
     val laterOpacity by NumberSetting("Later Steps Opacity", 35, 10..100, 1, desc = "How visible the other steps of the route stay.", unit = "%").withDependency { highlightNext != HighlightNextStep.OFF }
     private val nextStepKey = +KeybindSetting("Next Step", InputConstants.UNKNOWN, "While you try a route in the Room Editor: counts the current step as passed. A secret stays in sight until you take it.").onPress { WaypointView.step(true) }
     private val previousStepKey = +KeybindSetting("Previous Step", InputConstants.UNKNOWN, "While you try a route in the Room Editor: goes back one step.").onPress { WaypointView.step(false) }
+
+    private val nextRouteKey = +KeybindSetting("Next Route", InputConstants.UNKNOWN, "In a dungeon: shows this room's next route instead, till the end of the run.").onPress { if (mc.gui.screen() == null) RouteView.nextRoute() }
+    private val markKey = +KeybindSetting("Mark Room To Fix", InputConstants.UNKNOWN, "In a dungeon: notes this room, the door you came in by and the step you are at, to find them again under To Fix in the Room Editor. Again: takes the note back.").onPress { if (mc.gui.screen() == null) RoomMarks.markHere() }
+    internal val marks = +ListSetting("Rooms To Fix", mutableListOf<RoomMark>())
+    private val routeHud by HUD("Route HUD", "In a dungeon: the route shown in this room, and its next step with Highlight Next Step on Everywhere.", false) {
+        RouteHud.draw(this, it)
+    }.withStateHash { RouteHud.hash() }
 
     val roomPhotos by BooleanSetting("Room Photos", true, desc = "Takes the Room Editor's photo of a room, without the hand and HUD, the first time you stand in it with a clear view. Kept in config/adm/room-photos.")
 

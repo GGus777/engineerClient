@@ -28,7 +28,8 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
     private val here get() = RoomEditor.plan?.name == room
 
     // asking for a route's name, over the rest
-    private class Naming(val title: String, val then: (String) -> Unit) { var typed = "" }
+    // fresh = no route may have it yet
+    private class Naming(val title: String, var typed: String = "", val fresh: Boolean = false, val then: (String) -> Unit)
     private var naming: Naming? = null
 
     override fun init() {
@@ -64,7 +65,7 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         val rx = x + LEFT_W + 12
         val rw = winX + winW - 14 - rx
         if (WaypointStore.editable(room) == null) return g.centeredText(font, "Loading waypoints...", rx + rw / 2, height / 2, GREY)
-        scrolled(g, rx, winY + 10, rw, winH - 20) { top -> doors(g, pack, rx, routes(g, pack, rx, top, rw) + 10, rw) }
+        scrolled(g, rx, winY + 10, rw, winH - 20) { top -> doors(g, pack, rx, routes(g, pack, rx, marks(g, pack, rx, top, rw), rw) + 10, rw) }
     }
 
     private fun left(g: GuiGraphicsExtractor, x: Int) {
@@ -103,6 +104,27 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         SimServer.run("room speed") { SimServer.player?.let { p -> Sim.asPlayer(p) { Fight.applySpeed(p) } } }
     }
 
+    // noted in a run, with the key of Waypoints > Mark Room To Fix
+    private fun marks(g: GuiGraphicsExtractor, pack: RoomPack, x: Int, top: Int, w: Int): Int {
+        val marks = RoomMarks.of(room)
+        if (marks.isEmpty()) return top
+        var y = top
+        val all = RoomVariants.variants(pack, room)
+        for (m in marks) {
+            val v = all.firstOrNull { it.key == m.variant } ?: all.firstOrNull { it.door.key == m.variant?.substringBefore('@') }
+            val door = v?.let { pack.design(it.version.design) }?.let { RoomVariants.label(it, v.door) }
+            g.fill(x, y, x + w, y + BUTTON_H, 0x30FFAA00)
+            g.text(font, fit("§6To fix§r " + listOfNotNull(door ?: "door not known", m.route?.let { "route $it" }, m.step).joinToString(" §8|§r "), w - 100), x + 5, y + 4, -1)
+            button(g, "Open", x + w - 92, y, 44, "Opens the room from that door, on that route.") {
+                val at = v ?: all.first()
+                RoomEditor.open(room, at, m.route?.takeIf { it in RoomEditor.routes(room) } ?: RoomEditor.assigned(room, at.key) ?: RoomEditor.assigned(room, at.door.key) ?: RouteRules.fallback(WaypointStore.editable(room).orEmpty()))
+            }
+            button(g, "Done", x + w - 46, y, 46, "Takes the note off.") { RoomMarks.remove(m) }
+            y += BUTTON_H + 2
+        }
+        return y + 6
+    }
+
     private fun routes(g: GuiGraphicsExtractor, pack: RoomPack, x: Int, top: Int, w: Int): Int {
         val list = WaypointStore.editable(room)!!
         var y = top
@@ -116,7 +138,16 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
             val steps = list.count { it.route == name }
             val on = here && RoomEditor.route == name
             g.fill(x, y, x + w, y + BUTTON_H, if (on) 0x3055FF55 else 0x0CFFFFFF)
-            g.text(font, fit(name, w - 210) + " §8$steps step${if (steps == 1) "" else "s"}", x + 5, y + 4, if (on) GREEN else -1)
+            val cover = RouteCover.of(room, name)
+            val facts = " §8$steps step${if (steps == 1) "" else "s"}" + (cover?.let { " ${it.label}" } ?: "")
+            if (cover != null) area(x, y, w - 222, BUTTON_H, cover.about) {}
+            g.text(font, fit(name, w - 230 - font.width(facts)) + facts, x + 5, y + 4, if (on) GREEN else -1)
+            button(g, "Name", x + w - 220, y, 40, "Gives the route another name. Its doors stay.") {
+                ask("Rename $name", name, fresh = true) { to -> RoomEditor.renameRoute(room, name, to) }
+            }
+            button(g, "Copy", x + w - 176, y, 38, "Makes another route with the same steps, to change for another door.") {
+                ask("Copy Of $name", RouteRules.freeName(RoomEditor.routes(room), name.take(28)), fresh = true) { to -> RoomEditor.duplicateRoute(room, name, to) }
+            }
             button(g, if (on) "§aEditing" else "Edit", x + w - 134, y, 48, "Middle clicks in the room place steps of this route.") { edit(pack, name) }
             if (steps > 0) button(g, "Default", x + w - 82, y, 48, "The route of every door without one of its own.", on = name == fallback) { RouteRules.setFallback(list, name); WaypointStore.roomEdited(room) }
             button(g, if (deleting == name) "§cSure?" else "§cX", x + w - 30, y, 30, "Deletes the route and its $steps steps.") {
@@ -184,7 +215,7 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         RoomEditor.open(room, all.firstOrNull { route != null && (RoomEditor.assigned(room, it.key) ?: RoomEditor.assigned(room, it.door.key)) == route } ?: all.first(), route)
     }
 
-    private fun ask(title: String, then: (String) -> Unit) = ask(Naming(title, then))
+    private fun ask(title: String, typed: String = "", fresh: Boolean = false, then: (String) -> Unit) = ask(Naming(title, typed, fresh, then))
 
     private fun ask(n: Naming?) { naming = n; rebuildWidgets() }
 
@@ -192,8 +223,10 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         val n = naming ?: return
         val name = n.typed.trim()
         if (name.isEmpty()) return
+        // renamed to what it was
+        if (n.title == "Rename $name") return ask(null)
         // a route without steps may take the shared waypoints
-        if (WaypointStore.editable(room)?.any { it.route == name } == true) return EngineerClient.msg("§cThis room already has a route named $name.")
+        if (WaypointStore.editable(room)?.any { it.route == name } == true || n.fresh && name in RoomEditor.routes(room)) return EngineerClient.msg("§cThis room already has a route named $name.")
         ask(null)
         n.then(name)
     }

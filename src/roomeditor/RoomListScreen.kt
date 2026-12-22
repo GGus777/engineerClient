@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component
 import kotlin.math.max
 
 class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
-    private enum class Show(val label: String) { ALL("All Rooms"), WITH("With Routes"), WITHOUT("Without Routes") }
+    private enum class Show(val label: String) { ALL("All Rooms"), WITH("With Routes"), WITHOUT("Without Routes"), TO_FIX("To Fix") }
 
     private var search = ""
     private var show = Show.ALL
@@ -35,7 +35,12 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         val pack = SecretWaypoints.pack ?: return
         filledAt = WaypointStore.revision
         rooms = pack.designs.distinctBy { it.name }.sortedBy { it.name }.filter { d ->
-            d.name.contains(search.trim(), ignoreCase = true) && (show == Show.ALL || (show == Show.WITH) == RoomEditor.routes(d.name).isNotEmpty())
+            d.name.contains(search.trim(), ignoreCase = true) && when (show) {
+                Show.ALL -> true
+                Show.WITH -> RoomEditor.routes(d.name).isNotEmpty()
+                Show.WITHOUT -> RoomEditor.routes(d.name).isEmpty()
+                Show.TO_FIX -> RoomMarks.of(d.name).isNotEmpty()
+            }
         }
     }
 
@@ -45,7 +50,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         val pack = SecretWaypoints.pack ?: return g.centeredText(font, "Loading rooms...", width / 2, height / 2, GREY)
         if (filledAt != WaypointStore.revision) fill()
         g.text(font, "§7${rooms.size} rooms", winX + winW - 12 - font.width("${rooms.size} rooms"), winY + 13, -1)
-        if (rooms.isEmpty()) return g.centeredText(font, "No room found", width / 2, height / 2, GREY)
+        if (rooms.isEmpty()) return g.centeredText(font, if (show == Show.TO_FIX) "No room marked. Set a key in Waypoints > Mark Room To Fix" else "No room found", width / 2, height / 2, GREY)
         val x0 = winX + 10
         val cols = max(1, (winW - 20) / (CARD_W + GAP))
         scrolled(g, x0, winY + 32, winW - 24, winH - 40) { top ->
@@ -65,7 +70,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         g.centeredText(font, fit(d.name, CARD_W - 6), x + CARD_W / 2, y + PHOTO_H + 8, -1)
         g.centeredText(font, about(d), x + CARD_W / 2, y + PHOTO_H + 19, GREY)
         val n = RoomEditor.routes(d.name).size
-        g.centeredText(font, if (n == 0) "§8no route" else "§a$n route${if (n == 1) "" else "s"}", x + CARD_W / 2, y + PHOTO_H + 30, -1)
+        g.centeredText(font, (if (RoomMarks.of(d.name).isEmpty()) "" else "§6to fix §8| ") + if (n == 0) "§8no route" else "§a$n route${if (n == 1) "" else "s"}", x + CARD_W / 2, y + PHOTO_H + 30, -1)
     }
 
     private companion object {

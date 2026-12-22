@@ -31,6 +31,21 @@ object NextStep {
         return RouteProgress(route, hits, if (old == null) 0 else hits.size).also { ways[room to pack] = it }
     }
 
+    // chosen by hand: what you did on the route before counts for the steps both have
+    fun follow(room: String, pack: String, route: String) { ways[room to pack] = RouteProgress(route, hits.getOrPut(room) { ArrayList() }) }
+
+    // a try that starts at a step: what comes before it is done
+    fun startAt(room: String, list: List<DungeonWaypoint>, start: DungeonWaypoint) {
+        for (w in RouteRules.steps(list, start.route ?: return)) {
+            if (w.isSecret || w.type?.warps == true) {
+                w.isClicked = true
+                if (w.isSecret) for (l in WaypointRules.linked(list.filter { RouteRules.shows(it, start.route) }, w)) l.isClicked = true
+            }
+            if (w === start) break
+        }
+        reached(room, start)
+    }
+
     fun clear() { hits.clear(); ways.clear() }
 
     fun clear(room: String) { hits.remove(room); ways.keys.removeIf { it.first == room } }

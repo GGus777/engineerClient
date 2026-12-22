@@ -58,6 +58,7 @@ object WaypointRules {
         fun bare(l: List<DungeonWaypoint>) = l.map { it.copy(order = null, entries = null, fallback = null) }
         return when {
             n != 0 -> (if (n == 1 || n == -1) "a waypoint" else "${if (n < 0) -n else n} waypoints") + if (n > 0) " added" else " removed"
+            RouteRules.names(before).let { a -> RouteRules.names(after).let { b -> a.size == b.size && a.toSet() != b.toSet() } } -> "the name of a route"
             before.map { it.blockPos } != after.map { it.blockPos } -> "a waypoint moved"
             before.map { it.order } != after.map { it.order } -> "the order of the steps"
             bare(before) != bare(after) -> "a waypoint changed"

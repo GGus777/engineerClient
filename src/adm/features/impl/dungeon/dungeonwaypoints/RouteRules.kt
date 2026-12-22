@@ -1,6 +1,7 @@
 package com.adm.features.impl.dungeon.dungeonwaypoints
 
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
 import java.util.IdentityHashMap
 
 // Routes of one room's waypoints. No room record in a pack: each waypoint of a route carries the route's own data (entries, fallback), so export and
@@ -41,6 +42,31 @@ object RouteRules {
         val steps = steps(list, route).toMutableList()
         steps.add((at - 1).coerceIn(0, steps.size - 1), steps.removeAt(steps.lastIndex))
         renumber(list, steps)
+    }
+
+    // its doors and default go with it
+    fun rename(list: MutableList<DungeonWaypoint>, from: String, to: String) = list.replaceAll { if (it.route == from) it.copy(route = to) else it }
+
+    // same steps, no doors: those stay with the first one
+    fun duplicate(list: MutableList<DungeonWaypoint>, from: String, to: String) {
+        list += list.filter { it.route == from }.map { it.copy(route = to, entries = null, fallback = null, isClicked = false) }
+    }
+
+    fun freeName(taken: Collection<String>, name: String): String = generateSequence(2) { it + 1 }.map { "$name $it" }.first { it !in taken }
+
+    // a secret taken while another route of the list was shown is taken on this one too
+    fun carryTaken(list: List<DungeonWaypoint>, to: String) {
+        val shown = list.filter { shows(it, to) }
+        for (w in shown) if (w.isSecret && !w.isClicked && list.any { !shows(it, to) && it.isSecret && it.isClicked && it.blockPos == w.blockPos }) {
+            w.isClicked = true
+            for (l in WaypointRules.linked(shown, w)) l.isClicked = true
+        }
+    }
+
+    // the last place at or before w you stand on for sure, null = none
+    fun standBefore(list: List<DungeonWaypoint>, w: DungeonWaypoint): DungeonWaypoint? {
+        val steps = steps(list, w.route ?: return null)
+        return steps.take(steps.indexOfFirst { it === w } + 1).lastOrNull { it.type?.warps == true || it.type == WaypointType.WALK || it.type == WaypointType.NORMAL }
     }
 
     // Where steps are inserted is kept as how many come after it: steps added there leave that as it is. null = w is no step

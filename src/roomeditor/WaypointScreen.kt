@@ -24,7 +24,7 @@ import kotlin.math.sqrt
 // One waypoint of the edit pack: everything it holds. Each click is saved at once, the text when the page closes.
 class WaypointScreen(private val room: DungeonRoom, private val list: MutableList<DungeonWaypoint>, private var w: DungeonWaypoint) : RoomUi("Waypoint", null) {
     override val winW get() = 440
-    override val winH get() = if (RoomEditor.editing) 286 + ROW else 286
+    override val winH get() = if (RoomEditor.editing) 286 + 2 * ROW else 286
 
     private var text = w.title.orEmpty()
     private var newType = ""
@@ -194,6 +194,7 @@ class WaypointScreen(private val room: DungeonRoom, private val list: MutableLis
         if (RoomEditor.editing) {
             val y3 = winY + winH - 26 - ROW
             button(g, "Move", rx, y3, half, "Then middle click its new place. Text, link and number stay.") { leaveFor { RoomEditor.moving = w } }
+            if (w.order != null && w.route == RoomEditor.route) button(g, "Test From Here", rx, y3 - ROW, RIGHT_W, "Tries the route from this step, or from the last place before it you stand on. Secrets before it count as taken. Key: ${RoomEditor.keyName(RoomEditorModule.testFromKey)}") { leaveFor { RoomEditor.testFrom(w) } }
             if (w.order != null && w.route == RoomEditor.route) button(g, "Insert After", x2, y3, half, "The next steps you place go right after this one. Key: ${RoomEditor.keyName(RoomEditorModule.insertKey)}") {
                 leaveFor { RoomEditor.insertAfter(room.data?.name ?: return@leaveFor, list, w) }
             }

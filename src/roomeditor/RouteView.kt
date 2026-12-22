@@ -3,12 +3,14 @@ package com.engineerclient.roomeditor
 import com.adm.AdmMod.mc
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import com.adm.features.impl.dungeon.dungeonwaypoints.NextStep
 import com.adm.features.impl.dungeon.dungeonwaypoints.RouteRules
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointStore
 import com.adm.features.impl.dungeon.map.DungeonScan
 import com.adm.features.impl.dungeon.map.WorldScan
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.IVec2
+import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.SecretWaypoints
 import com.engineerclient.dungeonpack.pack.Rot
@@ -27,6 +29,10 @@ object RouteView {
     private val came = IdentityHashMap<DungeonRoom, Came>()
     private var last: DungeonRoom? = null
 
+    // by hand, for the rest of the run
+    private class Chosen(val pack: String, val route: String)
+    private val chosen = IdentityHashMap<DungeonRoom, Chosen>()
+
     private var forRoom: DungeonRoom? = null
     private var forRevision = -1
     private var forCame: Came? = null
@@ -39,8 +45,17 @@ object RouteView {
     // whose the lists of shown are, as of the last look at a room
     var packs: List<String> = emptyList()
         private set
+    // the route to name on screen, the edit pack's if it has one there; its place among that pack's
+    var named: String? = null
+        private set
+    var namedPack = ""
+        private set
+    var namedAt = 0
+        private set
+    var namedOf = 0
+        private set
 
-    fun clear() { came.clear(); last = null; forRoom = null; forCame = null; settled = false; shown = emptyList(); packs = emptyList() }
+    fun clear() { came.clear(); chosen.clear(); named = null; last = null; forRoom = null; forCame = null; settled = false; shown = emptyList(); packs = emptyList() }
 
     fun onEnter(room: DungeonRoom?) {
         if (room == null) return
@@ -54,6 +69,28 @@ object RouteView {
 
     // the edit pack's
     fun routeOf(room: DungeonRoom): String? { resolve(room); return route }
+
+    fun namedIn(room: DungeonRoom): String? { resolve(room); return named }
+
+    // the door and build you came in by, as routes are given to; null = not known
+    fun entryOf(room: DungeonRoom): String? = came[room]?.let { variantOf(room, it) }
+
+    fun nextRoute() {
+        if (!DungeonWaypoints.enabled || !DungeonUtils.inClear || RoomEditor.here) return
+        val room = DungeonUtils.currentRoom ?: return
+        val name = room.data?.name ?: return
+        resolve(room)
+        val pack = namedPack
+        val now = named ?: return EngineerClient.msg("§7$name has no route.")
+        val list = WaypointStore.lists(name).firstOrNull { it.first == pack }?.second ?: return
+        val names = RouteRules.names(list)
+        if (names.size < 2) return EngineerClient.msg("§7$name has no other route than §f$now§7.")
+        val to = names[(names.indexOf(now) + 1) % names.size]
+        chosen[room] = Chosen(pack, to)
+        NextStep.follow(name, pack, to)
+        WaypointStore.changed()
+        EngineerClient.msg("§7Route §f$to §8(${names.indexOf(to) + 1}/${names.size})")
+    }
 
     // Every selected pack's waypoints to show, a list for each pack, by its own route for the door. Same list until something changes.
     fun shown(room: DungeonRoom): List<List<DungeonWaypoint>> { resolve(room); return shown }
@@ -71,9 +108,16 @@ object RouteView {
         val variant = if (plan != null) plan.variant.key else if (routes) c?.let { variantOf(room, it) } else null
         route = edited
         packs = lists.map { it.first }
+        named = null
         shown = lists.map { (id, l) ->
-            val r = if (plan != null && id == pack) edited else RouteRules.pick(l, variant)
+            val own = if (plan == null) chosen[room]?.takeIf { it.pack == id }?.route?.takeIf { n -> l.any { it.route == n } } else null
+            val r = if (plan != null && id == pack) edited else own ?: RouteRules.pick(l, variant)
             if (id == pack) route = r
+            if (plan == null && r != null) RouteRules.carryTaken(l, r)
+            if (r != null && (named == null || id == pack)) {
+                val names = RouteRules.names(l)
+                named = r; namedPack = id; namedAt = names.indexOf(r) + 1; namedOf = names.size
+            }
             l.filter { RouteRules.shows(it, r) }
         }
         settled = !routes || c == null || c.known

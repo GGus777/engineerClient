@@ -15,12 +15,13 @@ internal object RoomBar {
         if (!RoomEditor.here) return emptyList()
         val route = RoomEditor.route
         val where = if (route == null) "§7Always Shown" else "§7Route §f$route"
-        if (RoomEditor.testing) return listOf("§aTesting §8| $where §8| ${nextStep()}§7${RoomEditor.keyName(RoomEditorModule.testKey)}: back to editing")
+        if (RoomEditor.testing) return listOf("§aTesting §8| $where §8| ${nextStep()}§7${RoomEditor.keyName(RoomEditorModule.testKey)}: back to editing, ${RoomEditor.keyName(RoomEditorModule.testFromKey)}: again")
         val breaker = "§7Breaker ${if (RoomEditor.permaBreak) "§aPermanent" else "§eClassic"} §8| §7${RoomEditor.keyName(RoomEditorModule.undoKey)}: undo"
         val room = DungeonUtils.currentRoom?.data?.name ?: return listOf(where, breaker)
         val list = WaypointStore.editable(room) ?: return listOf(where, breaker)
         RoomEditor.moving?.let { w -> return listOf("§eMoving §f${WaypointRules.typeName(w)}§7: middle click its new place, or itself to leave it", breaker) }
-        return listOf("$where §8| ${next(room, list, route)}", breaker)
+        val cover = if (route == null) null else RouteCover.of(room, route)
+        return listOf("$where §8| ${next(room, list, route)}" + (cover?.let { " §8| §7Secrets ${it.label}" } ?: ""), breaker)
     }
 
     private fun nextStep(): String {

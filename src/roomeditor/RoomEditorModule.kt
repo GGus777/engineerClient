@@ -23,6 +23,8 @@ object RoomEditorModule : Module(
     val undoKey = +KeybindSetting("Undo Keybind", InputConstants.KEY_U, "While editing: takes back your last change to this room's waypoints and routes.").onPress { if (RoomEditor.editing) RoomEditor.undoHere(false) }
     val redoKey = +KeybindSetting("Redo Keybind", InputConstants.KEY_Y, "While editing: does again what you just undid.").onPress { if (RoomEditor.editing) RoomEditor.undoHere(true) }
     val insertKey = +KeybindSetting("Insert Keybind", InputConstants.KEY_I, "While editing, looking at a step: the next ones you place go right after it. Anywhere else: they go last again.").onPress { if (RoomEditor.editing) RoomEditor.insertHere() }
+    val testFromKey = +KeybindSetting("Test From Step Keybind", InputConstants.KEY_J, "While editing, looking at a step: tries the route from there, what comes before it done. In a test: starts it again from the same place.").onPress { RoomEditor.testFromHere() }
+    val missing = +BooleanSetting("Missing Secrets", true, desc = "While editing a route: names the room's secrets no waypoint of the route is on, where they are.")
     val breaker = +SelectorSetting("Dungeonbreaker Mode", Breaker.CLASSIC, desc = "The mode a room opens with. Classic: broken blocks come back. Permanent: they stay broken until the room is opened again. A right click with the Dungeonbreaker switches.")
     val breakerRegen = +NumberSetting("Dungeonbreaker Regen", 11.0, 1.0..30.0, 0.5, unit = "s", desc = "Classic: how long a broken block stays broken (Hypixel: ~11 s).")
     val breakerRefill = +NumberSetting("Dungeonbreaker Refill", 3, 1..10, 1, unit = "/s", desc = "In a test: charges back each second (20 max).")

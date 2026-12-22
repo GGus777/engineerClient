@@ -27,6 +27,7 @@ import com.engineerclient.render.overlay.OverlayOwner
 import com.engineerclient.p3sim.SimItems
 import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.roomeditor.RoomPhotos
+import com.engineerclient.roomeditor.RouteCover
 import com.engineerclient.roomeditor.RouteView
 import com.engineerclient.roomeditor.WaypointScreen
 import com.adm.utils.skyblock.dungeon.DungeonUtils
@@ -181,6 +182,7 @@ internal object WaypointView {
             for (i in 0 until labelCount) event.drawText(labelText[i]!!, labelPos[i]!!, scale, labelDepth[i], labelRgba[i])
         }
         if (DungeonWaypoints.editing) WaypointEditor.drawCursor(event)
+        if (RoomEditor.editing) RouteCover.drawMissing(event, room)
     }
 
     private fun fillBoxes(boxes: BoxBatch, list: List<DungeonWaypoint>, looks: Array<NextStep.Look>?, noDepth: Boolean) {
@@ -361,6 +363,8 @@ internal object WaypointEditor {
         val own = WaypointStore.editable(room) ?: return
         RoomEditor.insertAfter(room.data?.name ?: return, own, target()?.let { ownAt(room, own, room.getRelativeCoords(it)) })
     }
+
+    fun stepAtTarget(room: DungeonRoom, own: List<DungeonWaypoint>): DungeonWaypoint? = target()?.let { ownAt(room, own, room.getRelativeCoords(it)) }?.takeIf { it.order != null }
 
     private fun numbersNext(): Boolean = with(DungeonWaypoints) { numbered(waypointType, nextCustom) }
 
