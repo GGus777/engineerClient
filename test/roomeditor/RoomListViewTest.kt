@@ -26,6 +26,11 @@ class RoomListViewTest {
         }
     }
 
+    @Test fun aCategorysTipLeavesItsSubTagsInSight() {
+        assertNotNull(RoomListView().about(RoomCategory.ALWAYS))
+        assertEquals(null, RoomListView().toggle(RoomCategory.ALWAYS).about(RoomCategory.ALWAYS))
+    }
+
     @Test fun nameGoesBothWaysWithoutTitles() {
         val a = RoomListView()
         assertEquals(listOf("Admin", "altar", "Blood", "Fairy", "Layers", "Museum", "Trinity", "Water Board"), a.names())

@@ -96,7 +96,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
 
         val y2 = y1 + BUTTON_H + 4
         x = winX + 10
-        for (c in RoomCategory.entries) chip(c.label, if (c == RoomCategory.ALWAYS) "The rooms every run has: Entrance, Blood and Fairy." else null, c.tags.any { it in view.tags }, y2) { show(view.toggle(c)) }
+        for (c in RoomCategory.entries) chip(c.label, view.about(c), view.on(c), y2) { show(view.toggle(c)) }
         x += 8
         chip("Routes: ${view.routes.label}", "Only rooms with a route, or without one. Click: next.", view.routes != RouteFilter.ANY, y2) { back ->
             show(view.copy(routes = RouteFilter.entries[(view.routes.ordinal + if (back) -1 else 1).mod(RouteFilter.entries.size)]))
@@ -104,7 +104,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         chip("To Fix", "Only rooms you marked in a run. The tag goes once their notes are done.", view.toFix, y2) { show(view.copy(toFix = !view.toFix)) }
 
         val y3 = y2 + BUTTON_H + 4
-        val open = RoomCategory.entries.filter { c -> c.tags.size > 1 && c.tags.any { it in view.tags } }
+        val open = RoomCategory.entries.filter { c -> c.tags.size > 1 && view.on(c) }
         if (open.isEmpty()) return y3 + 2
         x = winX + 10
         for (c in open) {

@@ -44,8 +44,13 @@ data class RoomListView(
     // title null = the list isn't cut
     class Section<T>(val title: String?, val rooms: List<T>)
 
+    fun on(c: RoomCategory) = c.tags.any { it in tags }
+
+    // Not once it is on: its sub-tags are under the mouse then, and say the same
+    fun about(c: RoomCategory): String? = if (c == RoomCategory.ALWAYS && !on(c)) "The rooms every run has: Entrance, Blood and Fairy." else null
+
     // all of a category, or none of it
-    fun toggle(c: RoomCategory) = copy(tags = if (c.tags.any { it in tags }) tags - c.tags.toSet() else tags + c.tags)
+    fun toggle(c: RoomCategory) = copy(tags = if (on(c)) tags - c.tags.toSet() else tags + c.tags)
 
     // The first one picked in a whole category leaves only it, the next ones add to it. None left = the whole category again
     fun toggle(t: RoomTag): RoomListView {
