@@ -23,6 +23,7 @@ internal object EditorHud {
     private var viewedText = ""
 
     private var nextType: WaypointType? = null
+    private var builtCustom: String? = null
     private var nextRgba = 0
     private var nextFilled = false
     private var nextDepth = false
@@ -60,7 +61,7 @@ internal object EditorHud {
         viewed = w
         val box = w.aabb
         viewedText = buildString {
-            append("§fType: §5").append(w.type?.label ?: "None")
+            append("§fType: §5").append(WaypointRules.typeName(w))
             append("§7, §r#").append(w.color.hex()).append("§7")
             w.title?.takeIf(String::isNotBlank)?.let { append(", §fTitle: §a").append(it).append("§7") }
             append(if (w.filled) ", §2Filled" else ", §3Outline")
@@ -73,10 +74,11 @@ internal object EditorHud {
 
     private fun describeNext(): String = with(DungeonWaypoints) {
         val rgba = color.rgba
-        if (waypointType === nextType && rgba == nextRgba && filled == nextFilled && depthCheck == nextDepth &&
+        if (waypointType === nextType && nextCustom == builtCustom && rgba == nextRgba && filled == nextFilled && depthCheck == nextDepth &&
             useBlockSize == nextBlockSize && sizeX == nextX && sizeY == nextY && sizeZ == nextZ && nextText.isNotEmpty()
         ) return nextText
         nextType = waypointType
+        builtCustom = nextCustom
         nextRgba = rgba
         nextFilled = filled
         nextDepth = depthCheck
@@ -85,7 +87,7 @@ internal object EditorHud {
         nextY = sizeY
         nextZ = sizeZ
         nextText = buildString {
-            append("§fType: §5").append(waypointType.label)
+            append("§fType: §5").append(nextCustom ?: waypointType.label)
             append("§7, §r#").append(color.hex()).append("§7")
             append(if (filled) ", §2Filled" else ", §3Outline")
             append(if (depthCheck) "§7, §2Depth Check" else "§7, §cThrough Walls")

@@ -1,0 +1,32 @@
+package com.engineerclient.roomeditor
+
+import com.adm.clickgui.settings.impl.BooleanSetting
+import com.adm.clickgui.settings.impl.KeybindSetting
+import com.adm.clickgui.settings.impl.NumberSetting
+import com.adm.clickgui.settings.impl.SelectorSetting
+import com.adm.features.Category
+import com.adm.features.Module
+import com.engineerclient.render.PackDisabler
+import com.mojang.blaze3d.platform.InputConstants
+
+// The Room Editor's own settings: it runs on the ADS world and items, but nothing set here changes ADS, nor the other way round (P3Sim.ads). Only the class is shared.
+object RoomEditorModule : Module(
+    name = "Room Editor",
+    category = Category.custom("Engineer Client", 860, 10),
+    description = "Any dungeon room in a singleplayer world, to place waypoints and routes in and try them. /roomeditor opens it. Only ever active in that world.",
+    key = null,
+) {
+    enum class Breaker { CLASSIC, PERMANENT }
+
+    val openKey by KeybindSetting("Open Keybind", InputConstants.UNKNOWN, "Opens the list of rooms; in the editor, the room's page.").onPress { RoomEditor.openScreen() }
+    val testKey = +KeybindSetting("Test Keybind", InputConstants.KEY_M, "In the editor: switches between editing (flying) and trying the route in survival from the door.").onPress { RoomEditor.toggleTest() }
+    val breaker = +SelectorSetting("Dungeonbreaker Mode", Breaker.CLASSIC, desc = "The mode a room opens with. Classic: broken blocks come back. Permanent: they stay broken until the room is opened again. A right click with the Dungeonbreaker switches.")
+    val breakerRegen = +NumberSetting("Dungeonbreaker Regen", 11.0, 1.0..30.0, 0.5, unit = "s", desc = "Classic: how long a broken block stays broken (Hypixel: ~11 s).")
+    val breakerRefill = +NumberSetting("Dungeonbreaker Refill", 3, 1..10, 1, unit = "/s", desc = "In a test: charges back each second (20 max).")
+    val breakerInfinite = +BooleanSetting("Infinite Charges In Tests", false, desc = "The Dungeonbreaker never runs out in a test either. While editing it never does.")
+    val speed = +NumberSetting("Speed", 500, 100..750, 10, desc = "Your Skyblock speed in a test, without Black Cat (which adds 100).")
+    val ping = +NumberSetting("Simulated Ping", 0, 0..300, 10, unit = "ms", desc = "Delays the answer to your items by this much, like playing on Hypixel with that ping.")
+    val mobs = +BooleanSetting("Mobs", false, desc = "The room's usual mobs, standing still where one real run had them.")
+    val allDoors = +BooleanSetting("All Doors", true, desc = "Opens every door of the room, not only the one you come in by.")
+    val vanillaItems = +PackDisabler.simSetting("Room Editor")
+}

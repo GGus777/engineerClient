@@ -5,6 +5,7 @@ import com.adm.AdmMod.mc
 import com.adm.events.InputEvent
 import com.adm.events.RenderExtractEvent
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.SecretKind
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.MapCheckmark
@@ -26,8 +27,12 @@ import com.engineerclient.p3sim.SimItems
 import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.roomeditor.RoomPhotos
 import com.engineerclient.roomeditor.RouteView
+import com.engineerclient.roomeditor.WaypointScreen
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
+import net.minecraft.world.level.block.AbstractSkullBlock
+import net.minecraft.world.level.block.ChestBlock
+import net.minecraft.world.level.block.LeverBlock
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
@@ -35,9 +40,13 @@ import net.minecraft.world.phys.Vec3
 
 internal object WaypointView {
     private var room: DungeonRoom? = null
-    private var builtFrom: List<DungeonWaypoint>? = null
+    private var builtFrom: List<List<DungeonWaypoint>>? = null
     private var builtLong = false
     private var shown: List<DungeonWaypoint> = emptyList()
+
+    private class Line(val a: Vec3, val b: Vec3, val rgba: Int, val walk: Boolean)
+    private var lines: List<Line> = emptyList()
+    private var boxesLines = false
 
     // retained room waypoint boxes: rebuilt when the shown list (identity) or global depth changes
     private val boxesLayer = OverlayLayer(OverlayOwner.ROOM_WAYPOINTS, "room")
@@ -62,16 +71,35 @@ internal object WaypointView {
         this.room = room
         // set: same waypoint in two packs drawn once
         val set = LinkedHashSet<DungeonWaypoint>()
-        source.forEach { if (!(noLong && it.long == true)) set += it.copy(blockPos = room.getRealCoords(it.blockPos), aabb = room.getRealAABB(it.aabb)) }
+        val joined = ArrayList<Line>()
+        for (list in if (noLong) WaypointRules.withoutLong(source) else source) {
+            val numbers = WaypointRules.numbers(list)
+            list.forEach { set += it.copy(blockPos = room.getRealCoords(it.blockPos), aabb = room.getRealAABB(it.aabb), order = numbers[it]) }
+            WaypointRules.legs(list).mapTo(joined) { Line(anchor(room, it.from), anchor(room, it.to), it.to.color.rgba, it.walk) }
+        }
+        lines = joined
         room.waypoints = set
         shown = if (set.isEmpty()) emptyList() else set.toList()
         return shown
     }
 
+    // where you stand for a landing or walk point, else the middle of its box
+    private fun anchor(room: DungeonRoom, w: DungeonWaypoint): Vec3 {
+        val pos = room.getRealCoords(w.blockPos)
+        if (w.type?.warps == true || w.type == WaypointType.WALK) return Vec3(pos.x + 0.5, pos.y + 1.05, pos.z + 0.5)
+        return room.getRealAABB(w.aabb).move(pos).center
+    }
+
+    private fun showsLines() = when (DungeonWaypoints.routeLines) {
+        DungeonWaypoints.RouteLines.OFF -> false
+        DungeonWaypoints.RouteLines.ROOM_EDITOR -> RoomEditor.here
+        DungeonWaypoints.RouteLines.EVERYWHERE -> true
+    }
+
     private fun hidesLong() = DungeonWaypoints.hideLong && !RoomEditor.here
 
     // as the packs hold them (visible = copies in world coordinates)
-    fun active(room: DungeonRoom): List<DungeonWaypoint> = RouteView.shown(room).let { l -> if (hidesLong()) l.filter { it.long != true } else l }
+    fun active(room: DungeonRoom): List<DungeonWaypoint> = RouteView.shown(room).let { packs -> if (hidesLong()) WaypointRules.withoutLong(packs) else packs }.flatten()
     fun shows(room: DungeonRoom, w: DungeonWaypoint): Boolean = active(room).any { it === w }
 
     fun render(event: RenderExtractEvent) {
@@ -81,8 +109,12 @@ internal object WaypointView {
         val list = visible(room)
         if (list.isNotEmpty() && !(DungeonWaypoints.hideWhenDone && room.checkmark == MapCheckmark.GREEN)) {
             val noDepth = DungeonWaypoints.disableDepth
-            if (boxesFor !== list || boxesNoDepth != noDepth) { boxesFor = list; boxesNoDepth = noDepth; boxesVer++ }
-            boxesLayer.draw(event, OverlayKeys.versioned(OverlayKeys.L_ROOM_WAYPOINTS, boxesVer)) { batch -> fillBoxes(batch, list, noDepth) }
+            val withLines = showsLines()
+            if (boxesFor !== list || boxesNoDepth != noDepth || boxesLines != withLines) { boxesFor = list; boxesNoDepth = noDepth; boxesLines = withLines; boxesVer++ }
+            boxesLayer.draw(event, OverlayKeys.versioned(OverlayKeys.L_ROOM_WAYPOINTS, boxesVer)) { batch ->
+                fillBoxes(batch, list, noDepth)
+                if (withLines) for (l in lines) if (l.walk) dashes(batch, l) else batch.segment(l.a, l.b, l.rgba)
+            }
 
             val scale = DungeonWaypoints.titleScale
             val numbered = DungeonWaypoints.numberEtherwarps
@@ -101,6 +133,12 @@ internal object WaypointView {
         }
     }
 
+    private fun dashes(boxes: BoxBatch, l: Line) {
+        val way = l.b.subtract(l.a)
+        val n = (way.length() / 0.6).toInt().coerceIn(1, 100)
+        for (i in 0 until n) boxes.segment(l.a.add(way.scale(i.toDouble() / n)), l.a.add(way.scale((i + 0.55) / n)), l.rgba)
+    }
+
     private fun fillLabels(list: List<DungeonWaypoint>, scale: Float, numbered: Boolean) {
         labelsFor = list
         labelScale = scale
@@ -114,7 +152,8 @@ internal object WaypointView {
         var warp = 0
         for (w in list) {
             if (w.type == WaypointType.ETHERWARP) warp++
-            val title = if (w.order != null) w.title?.let { "§b${w.order} §r$it" } ?: "§b${w.order}" else if (numbered && w.type == WaypointType.ETHERWARP) w.title?.let { "§6$warp §r$it" } ?: "§6$warp" else w.title ?: continue
+            val label = WaypointRules.label(w, w.order)
+            val title = if (w.order == null && numbered && w.type == WaypointType.ETHERWARP) label?.let { "§6$warp §r$it" } ?: "§6$warp" else label ?: continue
             if (w.isClicked) continue
             labelText[n] = title
             labelPos[n] = w.blockPos.center.add(0.0, 0.1 * scale, 0.0)
@@ -152,16 +191,17 @@ internal object WaypointEditor {
 
     fun onInput(event: InputEvent) {
         val key = event.key
-        if (RoomEditor.editing && key.value == InputConstants.MOUSE_BUTTON_MIDDLE && key.type == InputConstants.Type.MOUSE && mc.gui.screen() == null) {
+        if (key.type != InputConstants.Type.MOUSE || mc.gui.screen() != null) return
+        if (key.value == InputConstants.MOUSE_BUTTON_MIDDLE) return middleClick(event)
+        if (key.value != InputConstants.MOUSE_BUTTON_RIGHT) return
+        if (RoomEditor.here && mc.player?.mainHandItem?.let { SimItems.idOf(it) } == "DUNGEONBREAKER") {
             event.cancel()
-            DungeonWaypoints.cycleType()
+            RoomEditor.toggleBreaker()
             return
         }
-        if (key.value != InputConstants.MOUSE_BUTTON_RIGHT || key.type != InputConstants.Type.MOUSE || mc.gui.screen() != null) return
-        if (RoomEditor.editing) {
-            if (mc.player?.mainHandItem?.let { SimItems.isSlot9(it) } == true) return
-            event.cancel()
-        } else SecretWaypoints.aimEtherwarp()
+        // Room Editor: a right click uses the item in hand
+        if (RoomEditor.editing) return
+        SecretWaypoints.aimEtherwarp()
         if (!DungeonWaypoints.editing) return
         val room = DungeonUtils.currentRoom ?: return
         val pos = target() ?: return
@@ -184,8 +224,8 @@ internal object WaypointEditor {
                 if (WaypointStore.editable(room) !== own) return@TextPromptScreen modMessage("§cYour waypoints changed meanwhile, try again.")
                 val at = own.indexOfFirst { it === old }
                 val made = newWaypoint(rel, box, text)
-                if (old != null && at >= 0) own[at] = made.copy(route = old.route, order = old.order, entries = old.entries, fallback = old.fallback, long = old.long)
-                else RoomEditor.addStep(name, own, made, route)
+                if (old != null && at >= 0) own[at] = made.copy(route = old.route, order = old.order, entries = old.entries, fallback = old.fallback, long = old.long, hideText = old.hideText, link = old.link)
+                else RoomEditor.addStep(name, own, made, route, numbersNext())
                 devMessage("Added waypoint with $text at $rel")
                 WaypointStore.roomEdited(room)
             })
@@ -194,10 +234,39 @@ internal object WaypointEditor {
         if (old != null && RoomEditor.removeStep(name, own, old)) {
             devMessage("Removed waypoint at $rel")
         } else {
-            RoomEditor.addStep(name, own, newWaypoint(rel, room.getRelativeAABB(boxAt(pos))), route)
+            RoomEditor.addStep(name, own, newWaypoint(rel, room.getRelativeAABB(boxAt(pos))), route, numbersNext())
             devMessage("Added waypoint at $rel")
         }
         WaypointStore.roomEdited(room)
+    }
+
+    // on one of the edit pack's waypoints: its page. In the Room Editor, anywhere else: a new one
+    private fun middleClick(event: InputEvent) {
+        if (!DungeonWaypoints.editing) return
+        if (RoomEditor.editing) event.cancel()
+        val room = DungeonUtils.currentRoom ?: return
+        val pos = target() ?: return
+        val own = WaypointStore.editable(room) ?: return
+        val rel = room.getRelativeCoords(pos)
+        val old = own.filter { it.blockPos == rel && WaypointView.shows(room, it) }.maxByOrNull { if (it.route != null) 1 else 0 }
+        if (old != null) {
+            event.cancel()
+            mc.gui.setScreen(WaypointScreen(room, own, old))
+        } else if (WaypointView.visible(room).any { it.blockPos == pos }) {
+            modMessage("§eThat waypoint belongs to another active pack. Switch edit packs to change it.")
+        } else if (RoomEditor.editing) {
+            RoomEditor.addStep(room.data?.name ?: return, own, newWaypoint(rel, room.getRelativeAABB(boxAt(pos))), RouteView.routeOf(room), numbersNext())
+            WaypointStore.roomEdited(room)
+        }
+    }
+
+    private fun numbersNext(): Boolean = with(DungeonWaypoints) { numbered(waypointType, nextCustom) }
+
+    private fun secretKindAt(pos: BlockPos): SecretKind? = when (mc.level?.getBlockState(pos)?.block) {
+        is ChestBlock -> SecretKind.CHEST
+        is LeverBlock -> SecretKind.LEVER
+        is AbstractSkullBlock -> SecretKind.ESSENCE
+        else -> null
     }
 
     fun target(): BlockPos? {
@@ -210,8 +279,10 @@ internal object WaypointEditor {
     }
 
     private fun newWaypoint(rel: BlockPos, box: AABB, title: String? = null) = DungeonWaypoint(
-        rel, DungeonWaypoints.color.copy(), DungeonWaypoints.filled, DungeonWaypoints.depthCheck, box, title,
+        rel, DungeonWaypoints.color.copy(), DungeonWaypoints.filled, DungeonWaypoints.depthCheck, box, title?.ifBlank { null },
         DungeonWaypoints.waypointType.takeIf { it != WaypointType.NONE },
+        secretKind = if (DungeonWaypoints.waypointType == WaypointType.SECRET) DungeonUtils.currentRoom?.let { secretKindAt(it.getRealCoords(rel)) } else null,
+        custom = DungeonWaypoints.nextCustom,
     )
 
     private fun boxAt(pos: BlockPos): AABB = with(DungeonWaypoints) {

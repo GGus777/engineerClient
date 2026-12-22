@@ -280,7 +280,7 @@ object Fight {
     fun start(what: Start, practice: Boolean = false) = Sim.asPlayer(null) { startAll(what, practice) }
 
     private fun startAll(what: Start, practice: Boolean) {
-        if (com.engineerclient.roomeditor.RoomEditor.active) { Sim.note("That needs the boss: §fBack To ADS§7 in the Room Editor's menu."); return }
+        if (com.engineerclient.roomeditor.RoomEditor.active) { Sim.note("That needs the boss: §f/ads§7 leaves the Room Editor and opens ADS."); return }
         if (Sim.players().isEmpty()) return
         if (!practice) Practice.exit()
         lastStart = what

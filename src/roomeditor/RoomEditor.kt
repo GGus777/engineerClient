@@ -4,21 +4,19 @@ import com.adm.AdmMod.mc
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
 import com.adm.features.impl.dungeon.dungeonwaypoints.RouteRules
-import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointEditor
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointStore
-import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointView
-import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.SecretWaypoints
 import com.engineerclient.p3sim.Fight
 import com.engineerclient.p3sim.P3Sim
 import com.engineerclient.p3sim.Sim
+import com.engineerclient.p3sim.SimItems
 import com.engineerclient.p3sim.SimServer
 import com.engineerclient.p3sim.SimWorld
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.chunk.ChunkAccess
 
-// One dungeon room in the ADS world, to make routes (RouteRules) in: edit mode flies and places steps, test mode plays it (survival, ADS items and speed).
+// One dungeon room in the ADS world, to make routes (RouteRules) in: edit mode flies, test mode plays it (survival, ADS items). Settings: RoomEditorModule.
 // Only ever active in that singleplayer world. A room, door or build change makes the world again.
 object RoomEditor {
     @Volatile private var build: RoomBuild? = null
@@ -28,6 +26,14 @@ object RoomEditor {
         private set
     // route steps go to; null = waypoints every route shows
     @Volatile var route: String? = null
+
+    // the Dungeonbreaker's mode now: true = what it breaks stays broken
+    @Volatile var permaBreak = false
+        private set
+
+    // pet and mask in this world: ADS keeps its own
+    @Volatile var phoenix = false
+    @Volatile var wornMask = 0
 
     val plan: RoomPlan? get() = build?.plan
     val active: Boolean get() = build != null
@@ -62,8 +68,8 @@ object RoomEditor {
     fun forgetDraft(room: String, name: String) { drafts(room)?.remove(name) }
 
     // w as the next step of a route (null = no route)
-    fun addStep(room: String, list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, name: String?) {
-        RouteRules.add(list, w, name)
+    fun addStep(room: String, list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, name: String?, numbered: Boolean) {
+        RouteRules.add(list, w, name, numbered)
         settleDraft(room, list, name ?: return)
     }
 
@@ -83,18 +89,19 @@ object RoomEditor {
 
     // every waypoint without a route -> one route
     fun adopt(room: String, list: MutableList<DungeonWaypoint>, name: String) {
-        RouteRules.adopt(list, name)
+        RouteRules.adopt(list, name) { DungeonWaypoints.numbered(it.type, it.custom) }
         settleDraft(room, list, name)
     }
 
     fun open(name: String, variant: RoomVariant, route: String?) {
         val pack = SecretWaypoints.pack ?: return EngineerClient.msg("§7Room Editor: the rooms are still loading, try again in a moment.")
         if (P3Sim.inSim && !P3Sim.localSim) return EngineerClient.msg("§cRoom Editor: leave the ADS party first.")
-        val built = try { RoomPlan.of(pack, name, variant, P3Sim.roomAllDoors.value)?.let { RoomBuild(it, pack) } }
+        val built = try { RoomPlan.of(pack, name, variant, RoomEditorModule.allDoors.value)?.let { RoomBuild(it, pack) } }
             catch (t: Throwable) { EngineerClient.logger.error("[ROOMEDITOR][BUILD_FAILED] room=$name variant=${variant.key}", t); null }
         if (built == null) return EngineerClient.msg("§cRoom Editor: $name can't be built.")
         this.route = route
         testing = false
+        permaBreak = RoomEditorModule.breaker.value == RoomEditorModule.Breaker.PERMANENT
         if (!DungeonWaypoints.enabled) DungeonWaypoints.toggle()
         EngineerClient.logger.info("[ROOMEDITOR][OPEN] room=$name variant=${variant.key} edits=${built.plan.edits.size}")
         if (P3Sim.inSim) SimWorld.rebuild(built) else SimWorld.open(built)
@@ -103,8 +110,7 @@ object RoomEditor {
     // SimWorld, before it makes the world; null = ordinary ADS
     fun prepare(room: RoomBuild?) { next = room }
     val preparing: Boolean get() = next != null
-    fun current(): RoomBuild? = build
-    fun begin() { build = next; next = null; RoomEditorMobs.preload() }
+    fun begin() { build = next; next = null; phoenix = false; wornMask = 0; RoomEditorMobs.preload() }
     fun end() { build = null; testing = false; RoomEditorMobs.forget() }
 
     @JvmStatic fun fill(chunk: ChunkAccess) { build?.fill(chunk) }
@@ -116,7 +122,7 @@ object RoomEditor {
         mode(p)
         refreshMobs()
         Fight.later(20, "room editor welcome") {
-            Sim.note("§f${plan?.name}§7. Right click: add or remove a step. Middle click: next waypoint type. §f${P3Sim.roomTestKey.value.displayName.string}§7: try the route. Nether Star or /ads: doors and routes.")
+            Sim.note("§f${plan?.name}§7. Middle click: place a waypoint, or open the one you look at. §f${RoomEditorModule.testKey.value.displayName.string}§7: try the route. Right click with the Dungeonbreaker: classic or permanent. Nether Star or /roomeditor: doors and routes.")
         }
     }
 
@@ -137,17 +143,17 @@ object RoomEditor {
     fun refreshMobs() {
         val level = SimServer.level ?: return
         val room = plan ?: return
-        if (P3Sim.roomMobs.value) RoomEditorMobs.spawn(level, room, 0) else RoomEditorMobs.clear()
+        if (RoomEditorModule.mobs.value) RoomEditorMobs.spawn(level, room, 0) else RoomEditorMobs.clear()
     }
 
     // client
     fun toggleMobs() {
-        P3Sim.roomMobs.value = !P3Sim.roomMobs.value
+        RoomEditorModule.mobs.value = !RoomEditorModule.mobs.value
         SimServer.run("room mobs") { refreshMobs() }
     }
 
     fun toggleTest() {
-        if (!active) return
+        if (!here) return
         testing = !testing
         if (testing) WaypointStore.clearClicks()
         val start = testing
@@ -157,25 +163,25 @@ object RoomEditor {
             mode(p)
             if (start) toStart(p)
         }
-        EngineerClient.msg(if (testing) "§aTesting§7: from the door, survival, ADS items and speed." else "§eEditing§7: flying, clicks place steps.")
+        EngineerClient.msg(if (testing) "§aTesting§7: from the door, in survival, at your speed." else "§eEditing§7: flying, middle click places waypoints.")
     }
 
-    enum class StepEdit { LONG, EARLIER, LATER }
+    // blocks broken before keep the mode they were broken in
+    fun toggleBreaker() {
+        permaBreak = !permaBreak
+        EngineerClient.msg(if (permaBreak) "§7Dungeonbreaker: §aPermanent§7, blocks stay broken." else "§7Dungeonbreaker: §eClassic§7, blocks come back.")
+    }
 
-    // the waypoint you look at, in the pack being edited
-    fun editStep(what: StepEdit) {
-        val room = DungeonUtils.currentRoom ?: return EngineerClient.msg("§cNo room.")
-        val list = WaypointStore.editable(room) ?: return EngineerClient.msg("§cWaypoints are still loading.")
-        val at = WaypointEditor.target()?.let { room.getRelativeCoords(it) }
-        val w = list.filter { it.blockPos == at && WaypointView.shows(room, it) }.maxByOrNull { if (it.route != null) 1 else 0 }
-            ?: return EngineerClient.msg("§cLook at a waypoint of your edit pack.")
-        val done = when (what) {
-            StepEdit.LONG -> { list[list.indexOfFirst { it === w }] = w.copy(long = if (w.long == true) null else true); true }
-            StepEdit.EARLIER -> RouteRules.move(list, w, -1)
-            StepEdit.LATER -> RouteRules.move(list, w, 1)
-        }
-        if (!done) return EngineerClient.msg("§cThat step can't move further.")
-        WaypointStore.roomEdited(room)
-        if (what == StepEdit.LONG) EngineerClient.msg(if (w.long == true) "§7No longer a long secret." else "§7Marked as a long secret (Hide Long Secrets).")
+    fun restoreBlocks() {
+        SimServer.run("room blocks back") { SimItems.allBack() }
+        EngineerClient.msg("§7Dungeonbreaker: every broken block is back.")
+    }
+
+    fun openScreen() { mc.execute { mc.gui.setScreen(plan?.takeIf { here }?.let { RoomScreen(it.name, null) } ?: RoomListScreen(null)) } }
+
+    fun openScreen(asked: String) {
+        val rooms = SecretWaypoints.pack?.designs.orEmpty()
+        val found = rooms.firstOrNull { it.name.equals(asked, true) } ?: rooms.firstOrNull { it.name.contains(asked, true) }
+        mc.execute { mc.gui.setScreen(if (found == null) RoomListScreen(null) else RoomScreen(found.name, null)) }
     }
 }

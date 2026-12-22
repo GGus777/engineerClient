@@ -2,6 +2,7 @@ package com.engineerclient.p3sim
 
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
+import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.p3sim.ClearItems
 import com.google.common.collect.ImmutableMultimap
 import com.mojang.authlib.GameProfile
@@ -950,7 +951,7 @@ object SimItems {
         // 9: spare mask (Masks.equip, Real Masks).
         val roomBar = listOf(HYPERION, AOTV, TERMINATOR, DUNGEONBREAKER, SUPERBOOM, PEARLS, BONZO, LEAP, MENU)
         val roomExtras = listOf(10 to PET_ROD, 11 to JERRY, 12 to SPIRIT_BOW, 13 to CLOAK)
-        val room = com.engineerclient.roomeditor.RoomEditor.active
+        val room = RoomEditor.active
         val extras = if (room) roomExtras else listOf(10 to (if (p3) HYPERION else SUPERBOOM), 11 to AOTV, 12 to SPIRIT_BOW, 13 to PEARLS, 14 to MOSQUITO, 15 to LAST_BREATH, 16 to EXPLOSIVE_BOW)
         val (items, held) = HotbarLayout.arrange((if (room) roomBar else bar).mapIndexed { i, s -> i to s } + extras, p3)
         items.forEach { (slot, s) -> inv.setItem(slot, s) }
@@ -993,7 +994,6 @@ object SimItems {
             if (simClient(level)) {
                 // Menu opens client side; all else server's.
                 if (id == "SKYBLOCK_MENU") { mc.execute { P3Sim.openMenu() }; return@register InteractionResult.FAIL }
-                if (com.engineerclient.roomeditor.RoomEditor.editing) return@register InteractionResult.FAIL // the click placed a step
                 return@register InteractionResult.PASS
             }
             if (!simServer(level) || player !is ServerPlayer) return@register InteractionResult.PASS
@@ -1010,7 +1010,6 @@ object SimItems {
             val id = idOf(player.getItemInHand(hand))
             if (simClient(level)) {
                 if (id == "SKYBLOCK_MENU") { mc.execute { P3Sim.openMenu() }; return@register InteractionResult.FAIL }
-                if (com.engineerclient.roomeditor.RoomEditor.editing) return@register InteractionResult.FAIL // the click placed a step
                 return@register InteractionResult.PASS
             }
             if (!simServer(level) || player !is ServerPlayer) return@register InteractionResult.PASS
@@ -1085,7 +1084,9 @@ object SimItems {
         if (held == "DUNGEONBREAKER" && Practice.noBreaking()) return true
         val state = level.getBlockState(at)
         val lever = state.block is LeverBlock
-        if (!again || held == "DUNGEONBREAKER") SimNet.send("hit", "${at.x},${at.y},${at.z},${face.ordinal},${if (again) 1 else 0}")
+        // Room Editor: with the mode it had at the click, a switch right after changes nothing
+        val mode = if (RoomEditor.active) ",${if (RoomEditor.permaBreak) 1 else 0}" else ""
+        if (!again || held == "DUNGEONBREAKER") SimNet.send("hit", "${at.x},${at.y},${at.z},${face.ordinal},${if (again) 1 else 0}$mode")
         // Superboom: left click on gate blows it too.
         if (held == "SUPERBOOM_TNT") return true
         // Left click on lever credits it, no toggle. W/ breaker also reaches mining refusal ("digging there" in S4 device).
@@ -1115,7 +1116,7 @@ object SimItems {
             return
         }
         // Broken on hit arrival, before your later moves: never a block you already walked into.
-        if (held == "DUNGEONBREAKER") mine(p, at)
+        if (held == "DUNGEONBREAKER") mine(p, at, stays = if (RoomEditor.active) v.getOrNull(5) == "1" else P3Sim.breakerPerma)
         else Fight.afterPing("hit ignored") { sendBack() }
     }
 
@@ -1959,33 +1960,31 @@ object SimItems {
     var charges: Int get() = chargesNow; private set(v) { if (chargesNow != v) { chargesNow = v; refreshBreakerLore() } }
     private var refillStep by perPlayer { 0 } // main: irregular +2 steps, not 1 batch/s
     private val refillRng = java.util.Random()
-    private class Broken(val pos: BlockPos, val state: BlockState, val at: Int) { var restoreAt = Int.MAX_VALUE }
-    private val brokenBy = perPlayer { ArrayDeque<Broken>() }
-    private val broken: ArrayDeque<Broken> by brokenBy
-    private val window: ArrayDeque<Broken> by perPlayer { ArrayDeque() }
+    // emptied with every other per-player value when a world starts (Fight.reset)
+    private val brokenBy = perPlayer { BreakerLog<Pair<BlockPos, BlockState>>(MAX_CHARGES) }
+    private val broken: BreakerLog<Pair<BlockPos, BlockState>> by brokenBy
     private var refusedSaidAt by perPlayer { -100 } // shared 20t throttle: refusal + no-charges lines
 
     private fun resetBreaker() {
-        charges = MAX_CHARGES; refillStep = 0; window.clear(); refusedSaidAt = -100
+        charges = MAX_CHARGES; refillStep = 0; broken.clearWindow(); refusedSaidAt = -100
         // Perma Break: blocks stay broken through restart (rebreak after rebuild).
         if (!P3Sim.breakerPerma) broken.clear()
     }
 
     fun rebreak() {
         if (!P3Sim.breakerPerma) return
-        brokenBy.values().forEach { l -> l.forEach { Blocks.set(it.pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()) } }
+        brokenBy.values().forEach { l -> l.all.forEach { (pos, _) -> Blocks.set(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()) } }
     }
 
     fun unbreakAll() {
-        if (P3Sim.breakerPerma) return
-        brokenBy.values().forEach { l -> l.forEach { restore(it) }; l.clear() }
-        Sim.forEachPlayer { window.clear() }
+        if (!P3Sim.breakerPerma) allBack()
     }
 
-    fun unPerma() { broken.forEach { restore(it) }; broken.clear(); window.clear() }
+    // whatever mode they were broken in
+    fun allBack() = brokenBy.values().forEach { l -> l.takeAll().forEach { restore(it) } }
 
     // Server side after ping: break for a charge (max 20), or refuse + send back (client already broke it, as Hypixel).
-    private fun mine(p: ServerPlayer, pos: BlockPos) {
+    private fun mine(p: ServerPlayer, pos: BlockPos, stays: Boolean) {
         val level = Sim.level
         val s = level.getBlockState(pos)
         if (s.isAir) return
@@ -1993,9 +1992,11 @@ object SimItems {
         if (Practice.noBreaking()) { p.connection.send(net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(level, pos)); return }
         val now = Fight.serverTick
         val why = refusal(p, pos, s)
+        // Room Editor: none left from a test doesn't stop free breaks
+        val out = charges <= 0 && !(RoomEditor.active && P3Sim.breakerInfinite)
         EngineerClient.logger.info("[p3sim] breaker: server hit {},{},{} ({}) at tick {}: {}", pos.x, pos.y, pos.z, s.block.descriptionId.substringAfterLast('.'), now,
-            when { why != null -> "refused (${why.ifEmpty { "quietly" }})"; charges <= 0 -> "refused (no charges)"; else -> "broken, ${charges - (if (P3Sim.breakerInfinite) 0 else 1)} charges left" })
-        if (why != null || charges <= 0) {
+            when { why != null -> "refused (${why.ifEmpty { "quietly" }})"; out -> "refused (no charges)"; else -> "broken, ${charges - (if (P3Sim.breakerInfinite) 0 else 1)} charges left" })
+        if (why != null || out) {
             p.connection.send(net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(level, pos))
             if (why == null) { if (now - refusedSaidAt >= 20) { refusedSaidAt = now; Sim.chat(NO_CHARGES) } }
             else if (why.isNotEmpty() && now - refusedSaidAt >= 20) { refusedSaidAt = now; Sim.chat(why) }
@@ -2003,25 +2004,23 @@ object SimItems {
         }
         if (!P3Sim.breakerInfinite) charges--
         breakerSet(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState())
-        broken.addLast(Broken(pos, s, now))
-        // Keeps last 20; 21st break brings oldest back 41t later, never past regen timer.
-        val b = broken.last()
-        window.addLast(b)
-        if (window.size > MAX_CHARGES) { val o = window.removeFirst(); if (!P3Sim.breakerPerma) o.restoreAt = minOf(o.restoreAt, now + 41) }
+        broken.add(pos to s, now, stays)
     }
 
-    private fun restore(b: Broken) {
-        EngineerClient.logger.info("[p3sim] breaker: {},{},{} back on the server (regen) at tick {}", b.pos.x, b.pos.y, b.pos.z, Fight.serverTick)
-        breakerSet(b.pos, b.state) // overwrites anything, incl. core-door barrier
+    private fun restore(b: Pair<BlockPos, BlockState>) {
+        val (pos, state) = b
+        EngineerClient.logger.info("[p3sim] breaker: {},{},{} back on the server (regen) at tick {}", pos.x, pos.y, pos.z, Fight.serverTick)
+        breakerSet(pos, state) // overwrites anything, incl. core-door barrier
     }
 
     private fun breakerSet(pos: BlockPos, state: BlockState) = Blocks.set(pos, state)
 
     private fun restoreBroken() {
-        if (P3Sim.breakerPerma) return
+        // Room Editor: by the mode each block was broken in
+        if (P3Sim.breakerPerma && !RoomEditor.active) return
         val now = Fight.serverTick
         val regen = Math.round(P3Sim.breakerRegen * 20).toInt()
-        brokenBy.values().forEach { l -> l.removeAll { if (now - it.at >= regen || now >= it.restoreAt) { restore(it); true } else false } }
+        brokenBy.values().forEach { l -> l.due(now, regen).forEach { restore(it) } }
     }
 
     private fun tickBreaker() {
@@ -2035,7 +2034,7 @@ object SimItems {
                 refillStep = 0
             }
         }
-        // Regen setting (221t on main, client view; restoreBroken); ping added via delayed block update. Perma Break: nothing returns until off (unPerma).
+        // Regen setting (221t on main, client view; restoreBroken); ping added via delayed block update. Perma Break: nothing returns until off (allBack).
     }
 
     // Archer Ctrl+Q: 3 arrows from your middle at Terminator's +-5.5 deg, every 22s; Bows arrows (count for i4); blow gates they hit.

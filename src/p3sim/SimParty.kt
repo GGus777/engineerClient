@@ -288,7 +288,7 @@ object PartyServer {
     private val lastPersonal = ConcurrentHashMap<UUID, String>()
 
     private fun personalOf(p: ServerPlayer): String = Sim.asPlayer(p) {
-        "${P3Sim.speed}/${P3Sim.phoenix}/${P3Sim.realMasks}/${P3Sim.wornMaskS.index.takeIf { Sim.isHost(p) } ?: Players.profile(p).vals["wornMask"]}"
+        "${P3Sim.speed}/${P3Sim.phoenix}/${P3Sim.realMasks}/${P3Sim.wornMask.takeIf { Sim.isHost(p) } ?: Players.profile(p).vals["wornMask"]}"
     }
 
     // server set p's personal setting itself: record as-is so watcher below doesn't re-act
@@ -402,7 +402,7 @@ object PartyServer {
         val ph = phaseName()
         if (ph != lastPhase) { lastPhase = ph; SimNet.sendAll("phase", ph) }
         val perma = P3Sim.breakerPerma
-        if (lastPerma && !perma) Sim.forEachPlayer { SimItems.unPerma() }
+        if (lastPerma && !perma && !RoomEditor.active) SimItems.allBack()
         lastPerma = perma
         for (p in Sim.players()) Sim.asPlayer(p) {
             val now = personalOf(p)

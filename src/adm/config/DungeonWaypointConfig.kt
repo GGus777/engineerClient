@@ -4,6 +4,7 @@ import com.google.gson.*
 import com.google.gson.reflect.TypeToken
 import com.adm.AdmMod
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.SecretKind
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
 import com.adm.utils.Color
 import com.adm.utils.network.WebUtils
@@ -65,6 +66,10 @@ object DungeonWaypointConfig {
                 entries = o["entries"]?.asJsonArray?.map { it.asString }?.ifEmpty { null },
                 fallback = o["fallback"]?.asBoolean?.takeIf { it },
                 long = o["long"]?.asBoolean?.takeIf { it },
+                secretKind = o["secretKind"]?.asString?.let { name -> SecretKind.entries.firstOrNull { it.name == name } },
+                custom = o["custom"]?.asString?.ifBlank { null },
+                hideText = o["hideText"]?.asBoolean?.takeIf { it },
+                link = o["link"]?.let { context.deserialize<BlockPos>(it, BlockPos::class.java) },
             )
         }
     }

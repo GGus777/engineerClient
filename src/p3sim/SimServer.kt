@@ -85,7 +85,7 @@ object SimServer {
                 EngineerClient.safely("p3sim tick") { Fight.tick(s) }
                 devTick?.let { t -> EngineerClient.safely("ads dev tick") { t(s) } }
                 // lag layer last: stalls this thread (freeze) after tick's work
-                EngineerClient.safely("ads lag") { LagRuntime.settingPreset = P3Sim.lagPresetS.value; LagRuntime.burstRate = P3Sim.lagBurstS.value.toDouble(); LagRuntime.afterTick(s) }
+                EngineerClient.safely("ads lag") { LagRuntime.settingPreset = P3Sim.lagPreset; LagRuntime.burstRate = P3Sim.lagBurstS.value.toDouble(); LagRuntime.afterTick(s) }
             }
         }
         ServerPlayConnectionEvents.JOIN.register { handler, _, s ->

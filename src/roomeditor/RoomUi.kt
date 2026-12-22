@@ -43,8 +43,8 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
 
     private fun local(e: MouseButtonEvent) = MouseButtonEvent(e.x() / zoom, e.y() / zoom, e.buttonInfo())
 
-    protected val winW get() = min(640, width - 16)
-    protected val winH get() = min(350, height - 16)
+    protected open val winW get() = min(640, width - 16)
+    protected open val winH get() = min(350, height - 16)
     protected val winX get() = (width - winW) / 2
     protected val winY get() = (height - winH) / 2
 

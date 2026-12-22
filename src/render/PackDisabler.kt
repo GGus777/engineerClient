@@ -104,6 +104,17 @@ object PackDisabler : Module(
         else -> Outcome.BASE
     }
 
+    /** Where the drawn model comes from. */
+    enum class Source { TABLE, ARROW, ITEM, HYPIXEL }
+
+    // sim = our own world: no Hypixel pack to fall back on there, so what the table lacks is the plain item
+    fun source(o: Outcome, sim: Boolean): Source = when (o) {
+        Outcome.SWAP -> Source.TABLE
+        Outcome.QUIVER -> Source.ARROW
+        Outcome.BASE -> Source.ITEM
+        Outcome.NO_ID, Outcome.UNMAPPED, Outcome.UNKNOWN_ON_PAPER -> if (sim) Source.ITEM else Source.HYPIXEL
+    }
+
     init {
         val t0 = System.nanoTime()
         var parsed: Map<String, Look> = emptyMap()
@@ -163,6 +174,21 @@ object PackDisabler : Module(
         }
     }
 
+    // ADS, Room Editor: a switch each, on their world alone
+    fun simSetting(where: String): BooleanSetting = object : BooleanSetting(
+        "Vanilla Items", true, "$where: items, heads and tooltips look vanilla, as with Pack Disabler, in this world only. Off: Hypixel's looks, missing textures unless its pack is loaded.",
+    ) {
+        override var value: Boolean
+            get() = super.value
+            set(v) {
+                val was = raw
+                super.value = v
+                if (was != raw && com.engineerclient.p3sim.P3Sim.inSim) mc.execute { Aeterna.clearAllCaches() }
+            }
+    }
+
+    private val inSim get() = !active && com.engineerclient.p3sim.P3Sim.vanillaItems
+
     fun parse(text: String): Map<String, Look> {
         val out = HashMap<String, Look>(9000)
         for (line in text.lineSequence()) {
@@ -196,17 +222,19 @@ object PackDisabler : Module(
     // ItemModelMixin: ITEM_MODEL read in ItemModelResolver.appendItemLayers
     @JvmStatic
     fun model(stack: ItemStack, model: Any?): Any? {
-        if (!active || model !is Identifier || model.namespace != HYPIXEL || tableRows == 0) return model
+        if (model !is Identifier || model.namespace != HYPIXEL || tableRows == 0) return model
+        val sim = inSim
+        if (!active && !sim) return model
         val id = id(stack, "id")
         val look = if (id == null) null else look(table, id)
         val o = outcome(look, id != null, id == null && stack.customData.contains("quiver_arrow"), stack.`is`(Items.PAPER), unmapped)
         outcomes[o.ordinal]++
-        return when (o) {
-            Outcome.SWAP -> look!!.model
-            Outcome.QUIVER -> Items.ARROW.components().get(DataComponents.ITEM_MODEL) ?: model
-            Outcome.NO_ID -> model
-            Outcome.UNMAPPED, Outcome.UNKNOWN_ON_PAPER -> { noteMiss(id!!, o, stack); model }
-            Outcome.BASE -> { noteMiss(id!!, o, stack); stack.item.components().get(DataComponents.ITEM_MODEL) ?: model }
+        if (o == Outcome.UNMAPPED || o == Outcome.UNKNOWN_ON_PAPER || o == Outcome.BASE) noteMiss(id!!, o, stack)
+        return when (source(o, sim)) {
+            Source.TABLE -> look!!.model
+            Source.ARROW -> Items.ARROW.components().get(DataComponents.ITEM_MODEL) ?: model
+            Source.ITEM -> stack.item.components().get(DataComponents.ITEM_MODEL) ?: model
+            Source.HYPIXEL -> model
         }
     }
 
@@ -218,7 +246,7 @@ object PackDisabler : Module(
     // this: they read the profile the head renderer actually drew (HeadProfiles), so any other head hook counts too.
     @JvmStatic
     fun profile(stack: ItemStack, current: ResolvableProfile?): ResolvableProfile? {
-        if (!active || stack.isEmpty || stack.`is`(Items.PLAYER_HEAD) || tableRows == 0) return current
+        if (stack.isEmpty || stack.`is`(Items.PLAYER_HEAD) || tableRows == 0 || !(active || inSim)) return current
         val skin = (id(stack, "skin")?.let { look(table, it) }?.skin?.takeIf { it.isNotEmpty() }
             ?: id(stack, "id")?.let { look(table, it) }?.skin?.takeIf { it.isNotEmpty() }) ?: return current
         return profiles[skin] ?: profiles.computeIfAbsent(skin) { headProfile(it) }
@@ -236,8 +264,9 @@ object PackDisabler : Module(
     // TooltipStyleMixin
     @JvmStatic
     fun tooltipStyle(style: Identifier?): Identifier? {
-        val base = if (active && style?.namespace == HYPIXEL) null else style
-        if (base == null && PackDisablerView.tooltipNeedsAlt(active)) return ALT_TOOLTIP_STYLE
+        val vanilla = active || inSim
+        val base = if (vanilla && style?.namespace == HYPIXEL) null else style
+        if (base == null && PackDisablerView.tooltipNeedsAlt(vanilla)) return ALT_TOOLTIP_STYLE
         return base
     }
 

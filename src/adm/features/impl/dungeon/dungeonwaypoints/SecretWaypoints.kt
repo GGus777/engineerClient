@@ -2,11 +2,13 @@ package com.adm.features.impl.dungeon.dungeonwaypoints
 
 import com.adm.AdmMod.mc
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.SecretKind
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
 import com.adm.features.impl.render.Etherwarp
 import com.adm.utils.devMessage
 import com.adm.utils.isEtherwarpItem
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.roomeditor.RoomEditor
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 
@@ -42,33 +44,34 @@ object SecretWaypoints {
     }
 
     private fun landEtherwarp(target: BlockPos) {
-        if (!DungeonUtils.inClear) return
+        if (!DungeonUtils.inClear || RoomEditor.editing) return
         val room = DungeonUtils.currentRoom ?: return
         val list = WaypointView.active(room)
         val rel = room.getRelativeCoords(target)
-        val hit = list.firstOrNull { it.type == WaypointType.ETHERWARP && it.blockPos == rel } ?: return
+        val hit = list.firstOrNull { (it.type == WaypointType.ETHERWARP || it.type == WaypointType.BREAKWARP) && it.blockPos == rel } ?: return
         hit.isClicked = true
         if (etherTarget == target) forgetEtherwarp()
         WaypointStore.changed()
     }
 
     // reach = squared block dist; 0 = exact block
-    internal fun onPickup(pos: BlockPos, reach: Int) {
-        mc.execute { pickup(pos, reach) }
+    internal fun onPickup(pos: BlockPos, reach: Int, kinds: Set<SecretKind>) {
+        mc.execute { pickup(pos, reach, kinds) }
     }
 
-    private fun pickup(pos: BlockPos, reach: Int) {
-        if (!DungeonUtils.inClear) return
+    private fun pickup(pos: BlockPos, reach: Int, kinds: Set<SecretKind>) {
+        // editing: every step stays in sight
+        if (!DungeonUtils.inClear || RoomEditor.editing) return
         val room = DungeonUtils.currentRoom ?: return
         val list = WaypointView.active(room)
         val rel = room.getRelativeCoords(pos)
         var hit: DungeonWaypoint? = null
         if (reach == 0) {
-            hit = list.firstOrNull { it.isSecret && !it.isClicked && it.blockPos == rel }
+            hit = list.firstOrNull { WaypointRules.takes(it, kinds) && !it.isClicked && it.blockPos == rel }
         } else {
             var best = Double.MAX_VALUE
             for (waypoint in list) {
-                if (!waypoint.isSecret || waypoint.isClicked) continue
+                if (!WaypointRules.takes(waypoint, kinds) || waypoint.isClicked) continue
                 val d = waypoint.blockPos.distSqr(rel)
                 if (d <= reach && d < best) {
                     best = d
@@ -78,6 +81,7 @@ object SecretWaypoints {
         }
         hit ?: return
         hit.isClicked = true
+        for (w in WaypointRules.linked(list, hit)) w.isClicked = true
         WaypointStore.changed()
         devMessage("clicked ${hit.blockPos}")
     }

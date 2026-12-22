@@ -88,7 +88,7 @@ object EngineerClient : ClientModInitializer {
 
     val MODULES: List<com.adm.features.Module> by lazy {
         listOf(
-            PosePov, com.engineerclient.terminals.Terminals, com.engineerclient.terminals.TerminalSection, com.engineerclient.devices.Devices, com.engineerclient.p3sim.P3Sim, ADR, BrWaypoints2, AgroSphere, DungeonSplits, com.engineerclient.practice.Recore, com.engineerclient.practice.EeHighlight,
+            PosePov, com.engineerclient.terminals.Terminals, com.engineerclient.terminals.TerminalSection, com.engineerclient.devices.Devices, com.engineerclient.p3sim.P3Sim, com.engineerclient.roomeditor.RoomEditorModule, ADR, BrWaypoints2, AgroSphere, DungeonSplits, com.engineerclient.practice.Recore, com.engineerclient.practice.EeHighlight,
             RandomStuff, com.engineerclient.misc.CommandAliases, com.engineerclient.dungeon.Refill,
             com.engineerclient.misc.BlockInstaclear,
             com.engineerclient.performance.AeternaModule,
@@ -219,6 +219,7 @@ object EngineerClient : ClientModInitializer {
                 AgroSphere,
                 com.engineerclient.practice.Recore,
                 com.engineerclient.p3sim.P3Sim,
+                com.engineerclient.roomeditor.RoomEditorModule,
                 RandomStuff,
                 com.engineerclient.dungeon.TickTimers,
                 ADR,

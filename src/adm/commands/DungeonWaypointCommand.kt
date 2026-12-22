@@ -44,6 +44,7 @@ val dungeonWaypointsCommand = Commodore("dwp", "dungeonwaypoints") {
 
     literal("type").runs { type: DungeonWaypoints.WaypointType ->
         DungeonWaypoints.waypointType = type
+        DungeonWaypoints.nextCustom = null
         modMessage("Waypoint type changed to: ${type.label}")
     }
 

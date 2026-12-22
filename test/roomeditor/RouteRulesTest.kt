@@ -66,6 +66,12 @@ class RouteRulesTest {
         assertTrue(l.all { it.route == "Main" })
     }
 
+    @Test fun adoptedOnesKeepTheirTypesNumbering() {
+        val l = arrayListOf(wp(1), wp(2).copy(custom = "Aside"), wp(3))
+        RouteRules.adopt(l, "Main") { it.custom != "Aside" }
+        assertEquals(listOf(1 to 1, 2 to null, 3 to 2), l.map { it.blockPos.x to it.order })
+    }
+
     @Test fun stepsStayNumbered() {
         val l = room()
         RouteRules.assign(l, "0,0,N", "A")
@@ -80,6 +86,35 @@ class RouteRulesTest {
         assertTrue(RouteRules.shows(l.first(), "B") && !RouteRules.shows(l.last(), "B"))
     }
 
+    @Test fun unnumberedStepsStayOutOfTheOrder() {
+        val l = room()
+        fun a() = l.filter { it.route == "A" }.map { it.blockPos.x to it.order }
+        fun at(x: Int) = l.first { it.blockPos.x == x }
+        assertTrue(RouteRules.setNumbered(l, at(2), false))
+        assertFalse(RouteRules.setNumbered(l, at(2), false))
+        assertEquals(listOf(1 to 1, 2 to null, 3 to 2), a())
+        assertFalse(RouteRules.move(l, at(2), 1))
+        assertTrue(RouteRules.move(l, at(1), 1))
+        assertEquals(listOf(1 to 2, 2 to null, 3 to 1), a())
+        assertTrue(RouteRules.remove(l, at(3)))
+        assertEquals(listOf(1 to 1, 2 to null), a())
+        assertTrue(RouteRules.remove(l, at(2)))
+        assertEquals(listOf(1 to 1), a())
+        assertEquals(listOf(4 to 1, 5 to 2), l.filter { it.route == "B" }.map { it.blockPos.x to it.order }, "other routes untouched")
+    }
+
+    @Test fun numberedAgainAtItsPlaceOrLast() {
+        for ((at, want) in listOf(2 to listOf(1, 2, 3), null to listOf(1, 3, 2), 99 to listOf(1, 3, 2))) {
+            val l = room()
+            RouteRules.setNumbered(l, l.first { it.blockPos.x == 2 }, false)
+            assertTrue(RouteRules.setNumbered(l, l.first { it.blockPos.x == 2 }, true, at))
+            assertEquals(want, l.filter { it.route == "A" }.map { it.order })
+        }
+        val l = room()
+        assertFalse(RouteRules.setNumbered(l, l.first(), true), "no route, no number")
+        assertFalse(RouteRules.move(l, wp(1).copy(route = "A", order = 1), 1), "not in the list")
+    }
+
     private val type = object : TypeToken<MutableMap<String, MutableList<DungeonWaypoint>>>() {}.type
 
     @Test fun packsWithoutRoutesAreWrittenAsBefore() {
@@ -88,7 +123,7 @@ class RouteRulesTest {
     }
 
     @Test fun equalStepsKeepTheirOwnNumbers() {
-        val l = ArrayList(listOf(wp(1), wp(2), wp(2)).map { it.copy(route = "A") })
+        val l = ArrayList(listOf(1 to 1, 2 to 2, 2 to 2).map { (x, n) -> wp(x).copy(route = "A", order = n) })
         assertTrue(RouteRules.remove(l, l[0]))
         assertEquals(listOf(1, 2), l.map { it.order })
     }

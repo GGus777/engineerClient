@@ -1,0 +1,69 @@
+package com.adm.features.impl.dungeon.dungeonwaypoints
+
+import com.adm.clickgui.settings.impl.label
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.SecretKind
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
+import java.util.IdentityHashMap
+
+// What a waypoint's type, link and place in its route mean on screen. A list is one pack's; links go by position, over all packs. Pure.
+object WaypointRules {
+    fun numbered(type: WaypointType?) = type != WaypointType.PRINCE
+
+    fun typeName(w: DungeonWaypoint): String = w.custom ?: w.secretKind?.takeIf { w.isSecret }?.let { "${it.label} Secret" } ?: w.type?.label ?: "None"
+
+    // number = as numbers() gives it. Old types without a text stay unlabelled
+    fun label(w: DungeonWaypoint, number: Int?): String? {
+        val text = if (w.hideText == true) null else w.title ?: when (w.type) {
+            WaypointType.TP, WaypointType.BREAKWARP, WaypointType.BREAK, WaypointType.SUPERBOOM, WaypointType.CRYPT, WaypointType.PRINCE, WaypointType.BAT_KILL -> w.type?.label
+            else -> w.custom
+        }
+        return if (number == null) text else text?.let { "§b$number §r$it" } ?: "§b$number"
+    }
+
+    fun paths(list: List<DungeonWaypoint>): List<List<DungeonWaypoint>> =
+        list.filter { it.route != null && it.order != null }.groupBy { it.route }.values.map { l -> l.sortedBy { it.order } }
+
+    // Walk points are places in the route's order, not steps: they take no number
+    fun numbers(list: List<DungeonWaypoint>): IdentityHashMap<DungeonWaypoint, Int> {
+        val out = IdentityHashMap<DungeonWaypoint, Int>()
+        for (path in paths(list)) {
+            var n = 0
+            for (w in path) if (w.type != WaypointType.WALK) out[w] = ++n
+        }
+        return out
+    }
+
+    class Leg(val from: DungeonWaypoint, val to: DungeonWaypoint) { val walk: Boolean get() = to.type?.warps != true }
+
+    // the ways still to go: those to a step already done are left out, walk points on them too
+    fun legs(list: List<DungeonWaypoint>): List<Leg> = paths(list).flatMap { path ->
+        path.zipWithNext().filterIndexed { i, _ -> path.drop(i + 1).firstOrNull { it.type != WaypointType.WALK }?.isClicked != true }.map { (a, b) -> Leg(a, b) }
+    }
+
+    // what goes away with a secret: linked to it, or to a secret that is
+    fun linked(all: List<DungeonWaypoint>, secret: DungeonWaypoint): List<DungeonWaypoint> {
+        val out = arrayListOf(secret)
+        var i = 0
+        while (i < out.size) {
+            val from = out[i++]
+            if (from.isSecret) all.filterTo(out) { w -> w.link == from.blockPos && out.none { it === w } }
+        }
+        return out.drop(1)
+    }
+
+    // Hide Long Secrets: long ones, what is linked to them, and the walk points leading there
+    fun withoutLong(packs: List<List<DungeonWaypoint>>): List<List<DungeonWaypoint>> {
+        val all = packs.flatten()
+        val far = all.filter { it.long == true }
+        if (far.isEmpty()) return packs
+        val gone = IdentityHashMap<DungeonWaypoint, Boolean>()
+        for (w in far) { gone[w] = true; for (l in linked(all, w)) gone[l] = true }
+        for (path in packs.flatMap(::paths)) for ((i, w) in path.withIndex())
+            if (w.type == WaypointType.WALK && path.drop(i + 1).firstOrNull { it.type != WaypointType.WALK }?.let { it in gone } == true) gone[w] = true
+        return packs.map { l -> l.filter { it !in gone } }
+    }
+
+    // null kind = any secret, as before kinds
+    fun takes(w: DungeonWaypoint, kinds: Set<SecretKind>): Boolean = w.isSecret && (w.secretKind == null || w.secretKind in kinds)
+}

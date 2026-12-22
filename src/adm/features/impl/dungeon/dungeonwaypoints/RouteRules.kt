@@ -32,40 +32,59 @@ object RouteRules {
     fun setFallback(list: MutableList<DungeonWaypoint>, route: String) =
         list.replaceAll { w -> if (w.route == null) w else w.copy(fallback = if (w.route == route) true else null) }
 
-    // w as the route's next step
-    fun add(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, route: String?) {
+    // w as the route's next step; not numbered (order null) = shown with the route, but no step of it
+    fun add(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, route: String?, numbered: Boolean = WaypointRules.numbered(w.type)) {
         if (route == null) { list += w; return }
         val same = list.filter { it.route == route }
-        list += w.copy(route = route, order = (same.maxOfOrNull { it.order ?: 0 } ?: 0) + 1, entries = same.firstOrNull()?.entries, fallback = same.firstOrNull()?.fallback)
+        list += w.copy(route = route, order = if (numbered) next(same) else null, entries = same.firstOrNull()?.entries, fallback = same.firstOrNull()?.fallback)
     }
 
     // every waypoint without a route -> one route, in list order
-    fun adopt(list: MutableList<DungeonWaypoint>, route: String) {
+    fun adopt(list: MutableList<DungeonWaypoint>, route: String, numbered: (DungeonWaypoint) -> Boolean = { WaypointRules.numbered(it.type) }) {
         val old = list.filter { it.route == null }
         list.removeAll { it.route == null }
-        for (w in old) add(list, w, route)
+        for (w in old) add(list, w, route, numbered(w))
     }
 
     fun remove(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint): Boolean {
         val i = list.indexOfFirst { it === w }
         if (i < 0) return false
         list.removeAt(i)
-        val route = w.route ?: return true
+        renumber(list, steps(list, w.route ?: return true))
+        return true
+    }
+
+    private fun next(steps: List<DungeonWaypoint>) = (steps.maxOfOrNull { it.order ?: 0 } ?: 0) + 1
+
+    private fun steps(list: List<DungeonWaypoint>, route: String) = list.filter { it.route == route && it.order != null }.sortedBy { it.order }
+
+    private fun renumber(list: MutableList<DungeonWaypoint>, steps: List<DungeonWaypoint>) {
         // by identity: an imported pack may hold two equal steps
         val order = IdentityHashMap<DungeonWaypoint, Int>()
-        for (step in list.filter { it.route == route }.sortedBy { it.order ?: Int.MAX_VALUE }) order[step] = order.size + 1
-        list.replaceAll { if (it.route == route) it.copy(order = order[it]) else it }
+        for (step in steps) order[step] = order.size + 1
+        list.replaceAll { w -> order[w]?.let { if (it == w.order) w else w.copy(order = it) } ?: w }
+    }
+
+    // on: at that order, null = last
+    fun setNumbered(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, on: Boolean, at: Int? = null): Boolean {
+        val i = list.indexOfFirst { it === w }
+        val route = w.route
+        if (i < 0 || route == null || on == (w.order != null)) return false
+        if (!on) list[i] = w.copy(order = null)
+        val steps = steps(list, route).toMutableList()
+        if (on) steps.add(if (at == null) steps.size else (at - 1).coerceIn(0, steps.size), w)
+        renumber(list, steps)
         return true
     }
 
     // swaps w with the step before (-1) or after (+1) it
     fun move(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, by: Int): Boolean {
-        val route = w.route ?: return false
-        val steps = list.filter { it.route == route }.sortedBy { it.order ?: Int.MAX_VALUE }
-        val other = steps.getOrNull(steps.indexOfFirst { it === w } + by) ?: return false
-        val a = w.order
-        val b = other.order
-        list.replaceAll { if (it === w) it.copy(order = b) else if (it === other) it.copy(order = a) else it }
+        val steps = steps(list, w.route ?: return false).toMutableList()
+        val i = steps.indexOfFirst { it === w }
+        if (i < 0 || i + by !in steps.indices) return false
+        steps[i] = steps[i + by]
+        steps[i + by] = w
+        renumber(list, steps)
         return true
     }
 }

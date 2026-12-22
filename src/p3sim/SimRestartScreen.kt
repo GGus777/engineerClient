@@ -52,8 +52,6 @@ class SimRestartScreen : Screen(Component.literal(P3Sim.FULL_NAME)) {
 
         party()
 
-        addRenderableWidget(Button.builder(Component.literal("Room Editor")) { mc.gui.setScreen(com.engineerclient.roomeditor.RoomListScreen(this)) }
-            .tooltip(tip("Any dungeon room on its own: make routes for it and try them.")).bounds(left, restartY - 5 * ROW, SIDE_W, 20).build())
         tabButton(Tab.BOSS, "Boss", "The boss fight: where the run stops (after terms, after Goldor).", left, restartY - 4 * ROW)
         tabButton(Tab.SETTINGS, "Settings", "Every setting: death ticks, terminals, your speed, hotbar, gear, the bots, masks...", left, restartY - 3 * ROW)
         tabButton(Tab.TELEPORT, "Teleport", "Every place in the arena: section starts, devices, pads, phases, early-enter spots.", left, restartY - 2 * ROW)

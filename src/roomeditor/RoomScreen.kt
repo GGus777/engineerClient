@@ -9,7 +9,6 @@ import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.SecretWaypoints
 import com.engineerclient.dungeonpack.pack.rooms.RoomPack
 import com.engineerclient.p3sim.Fight
-import com.engineerclient.p3sim.P3Sim
 import com.engineerclient.p3sim.Sim
 import com.engineerclient.p3sim.SimServer
 import com.engineerclient.p3sim.SimWorld
@@ -72,18 +71,26 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         val half = (LEFT_W - 4) / 2
         var y = winY + winH - 10 - BUTTON_H
         button(g, "All Rooms", x, y, half) { mc.gui.setScreen(previous as? RoomListScreen ?: RoomListScreen(previous)) }
-        if (RoomEditor.active) button(g, "Back To ADS", x + half + 4, y, half, "Leaves the editor for the boss simulator.") { mc.gui.setScreen(null); SimWorld.rebuild(null) }
+        if (RoomEditor.active) button(g, "Leave", x + half + 4, y, half, "Closes the editor's world, back to the title screen.") { SimWorld.leave() }
         y -= BUTTON_H + 4
-        button(g, "Mobs: ${onOff(P3Sim.roomMobs.value)}", x, y, half, "The room's usual mobs, standing still where one real run had them.") { RoomEditor.toggleMobs() }
-        button(g, "All Doors: ${onOff(P3Sim.roomAllDoors.value)}", x + half + 4, y, half, "On: every door of the room is open. Off: only the one you come in by. Counts from the next time a room is opened.") { P3Sim.roomAllDoors.value = !P3Sim.roomAllDoors.value }
+        button(g, "Mobs: ${onOff(RoomEditorModule.mobs.value)}", x, y, half, "The room's usual mobs, standing still where one real run had them.") { RoomEditor.toggleMobs() }
+        button(g, "All Doors: ${onOff(RoomEditorModule.allDoors.value)}", x + half + 4, y, half, "On: every door of the room is open. Off: only the one you come in by. Counts from the next time a room is opened.") { RoomEditorModule.allDoors.value = !RoomEditorModule.allDoors.value }
         y -= BUTTON_H + 4
-        val speed = P3Sim.speedS.value
+        val lines = DungeonWaypoints.routeLines
+        button(g, "Lines: ${if (lines == DungeonWaypoints.RouteLines.OFF) "§7Off" else if (lines == DungeonWaypoints.RouteLines.ROOM_EDITOR) "§aHere" else "§aAlways"}", x, y, half, "Joins the route's steps. Full line: you warp there. Dashed: on foot. Always: in real dungeons too.") {
+            DungeonWaypoints.routeLines = DungeonWaypoints.RouteLines.entries[(lines.ordinal + 1) % 3]
+        }
+        if (here) button(g, "Breaker: ${if (RoomEditor.permaBreak) "§aPerma" else "§eClassic"}", x + half + 4, y, half, "Classic: blocks the Dungeonbreaker breaks come back. Permanent: they stay broken. Right click: every broken block back now.") {
+            if (it) RoomEditor.restoreBlocks() else RoomEditor.toggleBreaker()
+        }
+        y -= BUTTON_H + 4
+        val speed = RoomEditorModule.speed.value
         button(g, "-", x, y, 20) { speed(speed - if (it) 100 else 10) }
         g.centeredText(font, "Speed $speed", x + LEFT_W / 2, y + 4, -1)
-        button(g, "+", x + LEFT_W - 20, y, 20, "Your speed in a test, the ADS one. Right click: 100 at once.") { speed(speed + if (it) 100 else 10) }
+        button(g, "+", x + LEFT_W - 20, y, 20, "Your speed in a test. Right click: 100 at once.") { speed(speed + if (it) 100 else 10) }
         if (!here) return
         y -= BUTTON_H + 4
-        button(g, if (RoomEditor.testing) "§eBack To Editing" else "§aTry The Route", x, y, LEFT_W, "Survival from the door, with your ADS items and speed. Key: ${P3Sim.roomTestKey.value.displayName.string}") {
+        button(g, if (RoomEditor.testing) "§eBack To Editing" else "§aTry The Route", x, y, LEFT_W, "Survival from the door, with your items and speed. Key: ${RoomEditorModule.testKey.value.displayName.string}") {
             mc.gui.setScreen(null)
             RoomEditor.toggleTest()
         }
@@ -92,7 +99,7 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
     private fun onOff(on: Boolean) = if (on) "§aOn" else "§7Off"
 
     private fun speed(to: Int) {
-        P3Sim.speedS.value = to.coerceIn(100, 750)
+        RoomEditorModule.speed.value = to.coerceIn(100, 750)
         SimServer.run("room speed") { SimServer.player?.let { p -> Sim.asPlayer(p) { Fight.applySpeed(p) } } }
     }
 
@@ -108,7 +115,7 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
             val on = here && RoomEditor.route == name
             g.fill(x, y, x + w, y + BUTTON_H, if (on) 0x3055FF55 else 0x0CFFFFFF)
             g.text(font, fit(name, w - 210) + " §8$steps step${if (steps == 1) "" else "s"}", x + 5, y + 4, if (on) GREEN else -1)
-            button(g, if (on) "§aEditing" else "Edit", x + w - 134, y, 48, "Clicks in the room place steps of this route.") { edit(pack, name) }
+            button(g, if (on) "§aEditing" else "Edit", x + w - 134, y, 48, "Middle clicks in the room place steps of this route.") { edit(pack, name) }
             if (steps > 0) button(g, "Default", x + w - 82, y, 48, "The route of every door without one of its own.", on = name == fallback) { RouteRules.setFallback(list, name); WaypointStore.roomEdited(room) }
             button(g, if (deleting == name) "§cSure?" else "§cX", x + w - 30, y, 30, "Deletes the route and its $steps steps.") {
                 if (deleting != name) { deleting = name; return@button }
@@ -123,7 +130,7 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         val on = here && RoomEditor.route == null
         g.fill(x, y, x + w, y + BUTTON_H, if (on) 0x3055FF55 else 0x0CFFFFFF)
         g.text(font, fit("Always Shown", w - 200) + " §8$shared", x + 5, y + 4, -1)
-        button(g, if (on) "§aEditing" else "Edit", x + w - 134, y, 48, "Clicks in the room place waypoints every route shows.") { edit(pack, null) }
+        button(g, if (on) "§aEditing" else "Edit", x + w - 134, y, 48, "Middle clicks in the room place waypoints every route shows.") { edit(pack, null) }
         if (shared > 0) button(g, "To Route", x + w - 82, y, 82, "Makes one route of these $shared waypoints, in the order they were placed.") {
             ask("Route Name") { name -> WaypointStore.editable(room)?.let { RoomEditor.adopt(room, it, name); WaypointStore.roomEdited(room) } }
         }

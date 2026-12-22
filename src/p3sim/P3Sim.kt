@@ -4,6 +4,7 @@ import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.index
 import com.engineerclient.EngineerClient
 import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RoomEditorModule
 import com.engineerclient.roomeditor.RoomListScreen
 import com.engineerclient.roomeditor.RoomScreen
 import com.engineerclient.EngineerClient.mc
@@ -48,7 +49,6 @@ object P3Sim : Module(
     val practiceKey by KeybindSetting("Practice Restart Keybind", InputConstants.UNKNOWN, "In the sim: starts your practice (the menu's Practice tab) again. A left click with the Infinileap does too.").onPress {
         if (inSim) SimActions.send("practiceRestart")
     }
-    val roomTestKey = +KeybindSetting("Room Editor Test Keybind", InputConstants.KEY_M, "In the Room Editor (/ads room): switches between editing (flying, clicks place steps) and trying the route in survival from the door.").onPress { RoomEditor.toggleTest() }
     enum class ClassOption { HEALER, BERSERK, ARCHER, TANK, MAGE }
     enum class DeathTickOption { OFF, WARN, MASKS }
     enum class TerminalOption { RANDOM, ORDER, PANES, RUBIX, STARTS_WITH, SELECT, MELODY }
@@ -57,8 +57,6 @@ object P3Sim : Module(
     // objects not delegates: sim menu changes them
     val classS = +SelectorSetting("Your Class", ClassOption.ARCHER, desc = "Your dungeon class (ADM's party list and leap menu). The four bots are the other classes. What you do in P3 is the menu's Plan tab.")
     val speedS = +NumberSetting("Speed", 500, 100..750, 10, desc = "Your Skyblock speed without Black Cat. Black Cat adds 100 (and 100 to the speed cap), so 450 is 550 with it out, as in recorded P3 starts (1.55 blocks a tick sprinting); Phoenix out has no Black Cat bonus.")
-    val roomMobs = +BooleanSetting("Room Editor Mobs", false, desc = "Room Editor: the room's usual mobs, standing still where one real run had them.")
-    val roomAllDoors = +BooleanSetting("Room Editor All Doors", true, desc = "Room Editor: opens every door of the room, not only the one you come in by.")
     val botsS = +BooleanSetting("Party Bots", true, desc = "The rest of the party's terminals, levers, devices and gates are always done at the plan's times; on, four bots show it (a late one is put on its job). Off: nobody's shown, the plan still runs.")
     val deathTicksS = +SelectorSetting("Death Ticks", DeathTickOption.MASKS, desc = "Goldor's death tick (every 60 ticks, hits anyone in a section ahead): Warn only says so; Masks uses your Spirit Mask, Bonzo's Mask and Phoenix as Hypixel does, and with none left you die (back to the section's start).")
     val terminalS = +SelectorSetting("Terminals", TerminalOption.RANDOM, desc = "Every terminal as this type, or random as on Hypixel.")
@@ -79,6 +77,7 @@ object P3Sim : Module(
     val breakerRegenS = +NumberSetting("Dungeonbreaker Regen", 11.0, 1.0..30.0, 0.5, unit = "s", desc = "How long a broken block stays broken (recordings: ~11 s; the 21st break brings back the oldest 41 ticks later).")
     val breakerInfiniteS = +BooleanSetting("Infinite Breaker Charges", false, desc = "The Dungeonbreaker never runs out: every break is free (20 charges always).")
     val breakerPermaS = +BooleanSetting("Perma Break", false, desc = "Blocks the Dungeonbreaker breaks stay broken (through restarts too) until this is turned off; then they all come back.")
+    val vanillaItemsS = +com.engineerclient.render.PackDisabler.simSetting("ADS")
     val realMasksS = +BooleanSetting("Real Masks", true, desc = "Masks are real helmets: only the one you wear can save you, swap them in /stats (cooldowns stay with each mask). Off: whichever is ready saves you.")
     val wornMaskS = +SelectorSetting("Starting Mask", MaskOption.SPIRIT, desc = "Real Masks: the mask you wear (/stats swaps it).")
     val phoenixS = +BooleanSetting("Phoenix Pet", false, desc = "Your pet: Phoenix (saves you from a death, no Black Cat speed bonus) or Black Cat (+100 speed). The Pet Rod swaps them.")
@@ -139,16 +138,20 @@ object P3Sim : Module(
 
     val ownClass: DungeonClass get() = Party.CLASSES[classS.index.coerceIn(0, 4)]
     val myClass: DungeonClass get() = Sim.acting?.takeIf { !Sim.isHost(it) }?.let { Players.classOf(it) } ?: ownClass
-    val speed: Int get() = mine("speed", { speedS.value.toInt() }) { it.asDouble.toInt() }
+
+    // the Room Editor runs on this world but not on these settings: its own (RoomEditorModule), or what they are by default
+    private inline fun <T> ads(inRoom: () -> T, own: () -> T): T = if (RoomEditor.active) inRoom() else own()
+
+    val speed: Int get() = ads({ RoomEditorModule.speed.value.toInt() }) { mine("speed", { speedS.value.toInt() }) { it.asDouble.toInt() } }
     val bots: Boolean get() = botsS.value
     val deathTicks: Int get() = deathTicksS.index
     // simulated ping; joiner's real RTT to host subtracted
     val ping: Int get() {
-        val v = mine("ping", { pingS.value.toInt() }) { it.asDouble.toInt() }
+        val v = ads({ RoomEditorModule.ping.value.toInt() }) { mine("ping", { pingS.value.toInt() }) { it.asDouble.toInt() } }
         val j = Sim.acting?.takeIf { Players.joiner() != null } ?: return v
         return (v - j.connection.latency()).coerceAtLeast(0)
     }
-    val jitter: Boolean get() = mine("jitter", { jitterS.value }) { it.asBoolean }
+    val jitter: Boolean get() = ads({ jitterS.default }) { mine("jitter", { jitterS.value }) { it.asBoolean } }
     val goldorKill: Int get() = goldorKillS.value.toInt()
     val p3Only: Boolean get() = p3OnlyS.value
     val termsOnly: Boolean get() = (termsOnlyS as BooleanSetting?)?.value == true
@@ -160,7 +163,7 @@ object P3Sim : Module(
         it.value = !it.value
         if (it.value) other?.value = false
     }
-    val shortbowCooldown: Int get() = mine("shortbow", { shortbowCooldownS.value.toInt() }) { it.asDouble.toInt() }
+    val shortbowCooldown: Int get() = ads({ shortbowCooldownS.default.toInt() }) { mine("shortbow", { shortbowCooldownS.value.toInt() }) { it.asDouble.toInt() } }
     // TERROR_* in 4 armour slots; Hydra Strike scales on it
     val terrorPieces: Int get() = Sim.player?.let { p ->
         listOf(net.minecraft.world.entity.EquipmentSlot.HEAD, net.minecraft.world.entity.EquipmentSlot.CHEST,
@@ -168,12 +171,13 @@ object P3Sim : Module(
             .count { SimItems.idOf(p.getItemBySlot(it))?.startsWith("TERROR_") == true }
     } ?: 0
     val hydraStart: Int get() = mine("hydra", { hydraStartS.value.toInt() }) { it.asDouble.toInt() }
-    val lava: Boolean get() = lavaS.value
+    val lava: Boolean get() = ads({ lavaS.default }) { lavaS.value }
+    val lagPreset: LagPreset get() = ads({ LagPreset.OFF }) { lagPresetS.value }
     val noMelodies: Boolean get() = noMelodiesS.value
     // null-safe: hotswapped field starts null. luck -1..1
     val ssLuck: Double get() = ((ssLuckS as NumberSetting<*>?)?.value?.toDouble() ?: 0.0) / 100.0
     val termLuck: Double get() = ((termLuckS as NumberSetting<*>?)?.value?.toDouble() ?: 0.0) / 100.0
-    val mageAll: Boolean get() = mine("mageAll", { (mageAllS as BooleanSetting?)?.value == true }) { it.asBoolean }
+    val mageAll: Boolean get() = ads({ false }) { mine("mageAll", { (mageAllS as BooleanSetting?)?.value == true }) { it.asBoolean } }
     val firstClickMelody: Boolean get() = (firstClickMelodyS as BooleanSetting?)?.value == true
     val clickLimit: Boolean get() = clickLimitS.value
     val debugBots: Boolean get() = debugBotsS.value
@@ -188,19 +192,19 @@ object P3Sim : Module(
         if (!hidePlayers || !inSim || e !is net.minecraft.world.entity.decoration.Mannequin) return false
         return com.engineerclient.render.Visibility.withinHideRange(e)
     }
-    val breakerRefill: Int get() = breakerRefillS.value.toInt()
-    val breakerRegen: Double get() = breakerRegenS.value.toDouble()
+    val breakerRefill: Int get() = ads({ RoomEditorModule.breakerRefill.value.toInt() }) { breakerRefillS.value.toInt() }
+    val breakerRegen: Double get() = ads({ RoomEditorModule.breakerRegen.value.toDouble() }) { breakerRegenS.value.toDouble() }
     // null-safe: hotswap leaves new settings null until relaunch
-    val breakerInfinite: Boolean get() = mine("infinite", { (breakerInfiniteS as BooleanSetting?)?.value == true }) { it.asBoolean }
-    val breakerPerma: Boolean get() = (breakerPermaS as BooleanSetting?)?.value == true
+    val breakerInfinite: Boolean get() = ads({ !RoomEditor.testing || RoomEditorModule.breakerInfinite.value }) { mine("infinite", { (breakerInfiniteS as BooleanSetting?)?.value == true }) { it.asBoolean } }
+    val breakerPerma: Boolean get() = ads({ RoomEditor.permaBreak }) { (breakerPermaS as BooleanSetting?)?.value == true }
     fun toggleBreakerInfinite() { (breakerInfiniteS as BooleanSetting?)?.let { it.value = !it.value } }
     fun toggleBreakerPerma() { (breakerPermaS as BooleanSetting?)?.let { it.value = !it.value } }
-    val realMasks: Boolean get() = mine("realMasks", { realMasksS.value }) { it.asBoolean }
-    val phoenix: Boolean get() = mine("phoenix", { phoenixS.value }) { it.asBoolean }
-    val wornMask: Int get() = mine("wornMask", { wornMaskS.index }) { it.asInt }
+    val realMasks: Boolean get() = ads({ realMasksS.default }) { mine("realMasks", { realMasksS.value }) { it.asBoolean } }
+    val phoenix: Boolean get() = ads({ RoomEditor.phoenix }) { mine("phoenix", { phoenixS.value }) { it.asBoolean } }
+    val wornMask: Int get() = ads({ RoomEditor.wornMask }) { mine("wornMask", { wornMaskS.index }) { it.asInt } }
 
-    fun setPhoenix(on: Boolean) = setMine("phoenix", com.google.gson.JsonPrimitive(on)) { phoenixS.value = on }
-    fun setWornMask(i: Int) = setMine("wornMask", com.google.gson.JsonPrimitive(i)) { wornMaskS.index = i }
+    fun setPhoenix(on: Boolean) = setMine("phoenix", com.google.gson.JsonPrimitive(on)) { ads({ RoomEditor.phoenix = on }) { phoenixS.value = on } }
+    fun setWornMask(i: Int) = setMine("wornMask", com.google.gson.JsonPrimitive(i)) { ads({ RoomEditor.wornMask = i }) { wornMaskS.index = i } }
 
     private fun setMine(key: String, v: com.google.gson.JsonElement, own: () -> Unit) {
         val p = Sim.acting?.takeIf { !Sim.isHost(it) }
@@ -213,7 +217,7 @@ object P3Sim : Module(
     // null-safe: null until relaunch after hotswap (off till then)
     val realMoves: Boolean get() = (realMovesS as BooleanSetting?)?.value != false
     fun toggleRealMoves() { (realMovesS as BooleanSetting?)?.let { it.value = !it.value } }
-    val terrorAtTerms: Boolean get() = mine("terror", { (terrorAtTermsS as BooleanSetting?)?.value == true }) { it.asBoolean }
+    val terrorAtTerms: Boolean get() = ads({ false }) { mine("terror", { (terrorAtTermsS as BooleanSetting?)?.value == true }) { it.asBoolean } }
     fun toggleTerrorAtTerms() { (terrorAtTermsS as BooleanSetting?)?.let { it.value = !it.value } }
     val blackCatAtStart: Boolean get() = mine("blackCat", { (blackCatS as BooleanSetting?)?.value != false }) { it.asBoolean }
     fun toggleBlackCatAtStart() { (blackCatS as BooleanSetting?)?.let { it.value = !it.value } }
@@ -229,6 +233,9 @@ object P3Sim : Module(
     @JvmStatic
     val inSim: Boolean
         get() = localSim || (P3Party.joined && mc.level != null)
+
+    // our world, whose items have Hypixel's looks: without its pack they'd be missing textures
+    @JvmStatic val vanillaItems: Boolean get() = inSim && ads({ RoomEditorModule.vanillaItems }) { vanillaItemsS }.value
 
     fun init() {
         SimNet.register()
@@ -250,22 +257,14 @@ object P3Sim : Module(
             for (name in listOf("ads", "p3sim")) {
                 val cmd = ClientCommands.literal(name).executes { openMenuOrSim(); 1 }
                 for (s in Fight.Start.entries) cmd.then(ClientCommands.literal(s.name.lowercase()).executes {
-                    if (inSim) SimActions.send("start", "what" to s.name) else SimWorld.open(); 1
+                    if (RoomEditor.here) SimWorld.rebuild() else if (inSim) SimActions.send("start", "what" to s.name) else SimWorld.open(); 1
                 })
                 cmd.then(ClientCommands.literal("stop").executes { SimActions.send("stop"); 1 })
                 cmd.then(ClientCommands.literal("rebuild").executes { SimWorld.rebuild(); 1 })
-                cmd.then(ClientCommands.literal("room").executes { mc.execute { mc.gui.setScreen(RoomListScreen(null)) }; 1 }
-                    .then(ClientCommands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes { ctx ->
-                        val asked = com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "name")
-                        val pack = com.engineerclient.dungeon.SecretWaypoints.pack
-                        val name = pack?.designs?.firstOrNull { it.name.equals(asked, true) } ?: pack?.designs?.firstOrNull { it.name.contains(asked, true) }
-                        mc.execute { mc.gui.setScreen(if (name == null) RoomListScreen(null) else RoomScreen(name.name, null)) }; 1
-                    }))
-                val step = ClientCommands.literal("step")
-                for (e in RoomEditor.StepEdit.entries) step.then(ClientCommands.literal(e.name.lowercase()).executes { RoomEditor.editStep(e); 1 })
-                cmd.then(step)
                 dispatcher.register(cmd)
             }
+            dispatcher.register(ClientCommands.literal("roomeditor").executes { RoomEditor.openScreen(); 1 }
+                .then(ClientCommands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes { ctx -> RoomEditor.openScreen(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "name")); 1 }))
             dispatcher.register(ClientCommands.literal("pos").executes { pos(); 1 })
         }
         // ADM scans a room once on centre-chunk load and queues chunks loaded before it thinks it's in a dungeon, never flushing
@@ -292,6 +291,9 @@ object P3Sim : Module(
                     if (single != null) it.bounds(single.x, single.y - single.height - 4, single.width, single.height) else it.bounds(w - 164, 4, 160, 16)
                 }.build()
                 widgets.add(ads)
+                val roomX = if (single != null) ads.x + ads.width + 4 else ads.x - 74
+                widgets.add(Button.builder(Component.literal("Room Editor")) { mc.gui.setScreen(RoomListScreen(screen)) }
+                    .bounds(roomX, ads.y, minOf(70, w - 4 - roomX), ads.height).build())
                 val realms = buttons.firstOrNull { key(it) == "menu.online" } ?: return@safely
                 widgets.remove(realms)
                 widgets.add(Button.builder(Component.literal("Join Hypixel")) { com.engineerclient.misc.RandomStuff.joinHypixel(screen) }
@@ -304,7 +306,7 @@ object P3Sim : Module(
                 fun key(b: Button) = (b.message.contents as? net.minecraft.network.chat.contents.TranslatableContents)?.key
                 val lan = buttons.firstOrNull { key(it) in LAN_KEYS }
                 val quit = buttons.firstOrNull { key(it) in QUIT_KEYS } ?: buttons.maxByOrNull { it.y }
-                val main = Button.builder(Component.literal("§6$NAME Menu")) { openMenu() }
+                val main = Button.builder(Component.literal(if (RoomEditor.active) "§6Room Editor" else "§6$NAME Menu")) { openMenu() }
                 val b = when {
                     lan != null -> { widgets.remove(lan); main.bounds(lan.x, lan.y, lan.width, lan.height) }
                     quit != null -> main.bounds(quit.x, quit.y + quit.height + 4, quit.width, 20)
@@ -335,7 +337,8 @@ object P3Sim : Module(
     }
 
     fun openMenuOrSim() {
-        if (inSim) mc.execute { openMenu() } else SimWorld.open()
+        // ADS is another world than the Room Editor's
+        if (RoomEditor.here) SimWorld.rebuild() else if (inSim) mc.execute { openMenu() } else SimWorld.open()
     }
 
     fun openMenu() = mc.gui.setScreen(RoomEditor.plan?.let { RoomScreen(it.name, null) } ?: SimRestartScreen())
@@ -350,7 +353,7 @@ object P3Sim : Module(
         }
         bridged = true
         // module on in sim so practice HUDs show; switch does nothing else
-        if (!enabled) toggle()
+        if (!enabled && !RoomEditor.active) toggle()
         val me = mc.player?.name?.string ?: return
         setArea(Island.Dungeon)
         DungeonListener.floor = Floor.F7

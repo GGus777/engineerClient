@@ -46,7 +46,7 @@ object SimWorld {
     fun open(room: RoomBuild? = null) {
         mc.execute {
             if (P3Sim.inSim) return@execute
-            if (mc.level != null) mc.disconnectFromWorld(Component.literal("Opening ADS"))
+            if (mc.level != null) mc.disconnectFromWorld(Component.literal(if (room != null) "Opening the Room Editor" else "Opening ADS"))
             opening = true
             RoomEditor.prepare(room)
             try { openOrCreate() } catch (t: Throwable) { failed("open", t) }
@@ -63,16 +63,17 @@ object SimWorld {
     fun leave() {
         mc.execute {
             if (!P3Sim.inSim) return@execute
-            mc.disconnectFromWorld(Component.literal("Leaving ADS"))
+            mc.disconnectFromWorld(Component.literal(if (RoomEditor.active) "Leaving the Room Editor" else "Leaving ADS"))
             mc.gui.setScreen(TitleScreen())
         }
     }
 
-    fun rebuild(room: RoomBuild? = RoomEditor.current()) {
+    // room as in open
+    fun rebuild(room: RoomBuild? = null) {
         mc.execute {
             // party world is host's: only host rebuilds
             if (P3Sim.inSim && !P3Sim.localSim) { mc.player?.sendSystemMessage(Component.literal("§8[§6ADS§8] §7Only the host can rebuild the world.")); return@execute }
-            if (mc.level != null) mc.disconnectFromWorld(Component.literal("Rebuilding ADS"))
+            if (mc.level != null) mc.disconnectFromWorld(Component.literal(if (room != null) "Opening the Room Editor" else if (RoomEditor.active) "Opening ADS" else "Rebuilding ADS"))
             opening = true
             RoomEditor.prepare(room)
             try {

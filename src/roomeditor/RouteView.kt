@@ -35,7 +35,7 @@ object RouteView {
     private var forPack = ""
     private var settled = false
     private var route: String? = null
-    private var shown: List<DungeonWaypoint> = emptyList()
+    private var shown: List<List<DungeonWaypoint>> = emptyList()
 
     fun clear() { came.clear(); last = null; forRoom = null; forCame = null; settled = false; shown = emptyList() }
 
@@ -52,8 +52,8 @@ object RouteView {
     // the edit pack's
     fun routeOf(room: DungeonRoom): String? { resolve(room); return route }
 
-    // Every selected pack's waypoints to show, each pack by its own route for the door. Same list until something changes.
-    fun shown(room: DungeonRoom): List<DungeonWaypoint> { resolve(room); return shown }
+    // Every selected pack's waypoints to show, a list for each pack, by its own route for the door. Same list until something changes.
+    fun shown(room: DungeonRoom): List<List<DungeonWaypoint>> { resolve(room); return shown }
 
     private fun resolve(room: DungeonRoom) {
         val plan = if (RoomEditor.here) RoomEditor.plan else null
@@ -67,7 +67,7 @@ object RouteView {
         val routes = lists.any { (_, l) -> l.any { it.route != null } }
         val variant = if (plan != null) plan.variant.key else if (routes) c?.let { variantOf(room, it) } else null
         route = edited
-        shown = lists.flatMap { (id, l) ->
+        shown = lists.map { (id, l) ->
             val r = if (plan != null && id == pack) edited else RouteRules.pick(l, variant)
             if (id == pack) route = r
             l.filter { RouteRules.shows(it, r) }

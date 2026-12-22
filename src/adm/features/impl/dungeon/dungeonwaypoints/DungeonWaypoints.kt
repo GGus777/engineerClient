@@ -21,6 +21,7 @@ import com.adm.utils.Color
 import com.adm.utils.Colors
 import com.adm.utils.modMessage
 import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.roomeditor.CustomType
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.world.phys.AABB
@@ -37,10 +38,13 @@ object DungeonWaypoints : Module(
     val hideWhenDone by BooleanSetting("Hide In Green Rooms", false, desc = "Hides a room's waypoints once its checkmark is green.")
     val numberEtherwarps by BooleanSetting("Number Etherwarps", false, desc = "Labels etherwarp waypoints with their order in the room.")
 
-    val hideLong by BooleanSetting("Hide Long Secrets", false, desc = "Hides the waypoints marked long (/ads step long while looking at one).")
+    val hideLong by BooleanSetting("Hide Long Secrets", false, desc = "Hides the waypoints marked long (middle click one with Allow Edits on), and those linked to them.")
     private val roomEditor by ActionSetting("Room Editor & Routes", desc = "Every room with its routes and which door shows which. Opens a room in a singleplayer world to place steps in.") {
         mc.gui.setScreen(RoomListScreen(mc.gui.screen()))
     }
+
+    enum class RouteLines { OFF, ROOM_EDITOR, EVERYWHERE }
+    var routeLines by SelectorSetting("Route Lines", RouteLines.ROOM_EDITOR, desc = "Joins a route's steps in order: a full line where you warp or teleport to the next step, a dashed one where you go on foot.")
 
     val roomPhotos by BooleanSetting("Room Photos", true, desc = "Takes the Room Editor's photo of a room, without the hand and HUD, the first time you stand in it with a clear view. Kept in config/adm/room-photos.")
 
@@ -66,11 +70,24 @@ object DungeonWaypoints : Module(
     private var presetNormal by ColorSetting("Normal Color", Colors.MINECRAFT_RED, true, "Color for Normal Waypoints").withDependency { editModeSettings }
     private var presetSecret by ColorSetting("Secret Color", Colors.MINECRAFT_BLUE, true, "Color for cyclable preset 3.").withDependency { editModeSettings }
     private var presetEtherwarp by ColorSetting("Etherwarp Color", Colors.MINECRAFT_GOLD, true, "Color for cyclable preset 4.").withDependency { editModeSettings }
+    private var presetTp by ColorSetting("Tp Color", Colors.MINECRAFT_AQUA, true, "Color for Tp Waypoints").withDependency { editModeSettings }
+    private var presetBreakwarp by ColorSetting("Breakwarp Color", Colors.MINECRAFT_YELLOW, true, "Color for Breakwarp Waypoints").withDependency { editModeSettings }
+    private var presetBreak by ColorSetting("Break Color", Colors.MINECRAFT_DARK_AQUA, true, "Color for Break Waypoints").withDependency { editModeSettings }
+    private var presetSuperboom by ColorSetting("Superboom Color", Colors.MINECRAFT_DARK_RED, true, "Color for Superboom Waypoints").withDependency { editModeSettings }
+    private var presetCrypt by ColorSetting("Crypt Color", Colors.MINECRAFT_GRAY, true, "Color for Crypt Waypoints").withDependency { editModeSettings }
+    private var presetPrince by ColorSetting("Prince Color", Colors.MINECRAFT_DARK_PURPLE, true, "Color for Prince Waypoints").withDependency { editModeSettings }
+    private var presetBatKill by ColorSetting("Bat Kill Color", Colors.MINECRAFT_LIGHT_PURPLE, true, "Color for Bat Kill Waypoints").withDependency { editModeSettings }
+    private var presetWalk by ColorSetting("Walk Color", Colors.WHITE, true, "Color for Walk Waypoints").withDependency { editModeSettings }
     private var cycleWaypointType by KeybindSetting("Cycle Waypoint", InputConstants.UNKNOWN, "Keybind to cycle the waypoint type.").withDependency { editModeSettings }
         .onPress { if (editing) cycleType() }
 
     var selectedPackIds by ListSetting("Selected Waypoint Packs", mutableListOf<String>())
     var editPackId by StringSetting("Edit Waypoint Pack", "", length = 256, desc = "", placeholder = "").hide()
+
+    val customTypes = +ListSetting("Custom Waypoint Types", mutableListOf<CustomType>())
+    // custom type of the next waypoint, only with waypointType NONE
+    internal var nextCustom: String? = null
+        get() = field.takeIf { waypointType == WaypointType.NONE }
 
     private val resetButton by ActionSetting("Reset Current Room", desc = "Resets the waypoints for the current room.") {
         val room = DungeonUtils.currentRoom ?: return@ActionSetting modMessage("§cRoom not found!")
@@ -100,9 +117,9 @@ object DungeonWaypoints : Module(
         TemporaryWaypoints
 
         onReceive<ClientboundPlayerPositionPacket> { SecretWaypoints.onTeleport(this) }
-        on<SecretPickupEvent.Interact> { SecretWaypoints.onPickup(blockPos, 0) }
-        on<SecretPickupEvent.Item> { SecretWaypoints.onPickup(entity.blockPosition(), 3) }
-        on<SecretPickupEvent.Bat> { SecretWaypoints.onPickup(BlockPos.containing(packet.x, packet.y, packet.z), 5) }
+        on<SecretPickupEvent.Interact> { SecretWaypoints.onPickup(blockPos, 0, SecretKind.CLICKED) }
+        on<SecretPickupEvent.Item> { SecretWaypoints.onPickup(entity.blockPosition(), 3, SecretKind.ITEMS) }
+        on<SecretPickupEvent.Bat> { SecretWaypoints.onPickup(BlockPos.containing(packet.x, packet.y, packet.z), 5, SecretKind.BATS) }
 
         on<LevelEvent.Load> {
             if (!WaypointStore.loaded) WaypointStore.reloadIfChanged()
@@ -121,20 +138,50 @@ object DungeonWaypoints : Module(
     }
 
     internal fun cycleType() {
-        val next = WaypointType.entries[(waypointType.ordinal + 1) % WaypointType.entries.size]
-        waypointType = next
-        color = when (next) {
-            WaypointType.NONE -> presetNone
-            WaypointType.NORMAL -> presetNormal
-            WaypointType.SECRET -> presetSecret
-            WaypointType.ETHERWARP -> presetEtherwarp
-        }.copy()
-        modMessage("§aWaypoint type changed to §c${next.label}§a.")
+        nextType(WaypointType.entries[(waypointType.ordinal + 1) % WaypointType.entries.size])
+        modMessage("§aWaypoint type changed to §c${waypointType.label}§a.")
+    }
+
+    internal fun nextType(type: WaypointType) {
+        nextCustom = null
+        waypointType = type
+        color = colorOf(type).copy()
+    }
+
+    internal fun numbered(type: WaypointType?, custom: String?): Boolean =
+        customTypes.value.firstOrNull { it.name == custom }?.numbered ?: WaypointRules.numbered(type)
+
+    internal fun colorOf(type: WaypointType): Color = when (type) {
+        WaypointType.NONE -> presetNone
+        WaypointType.NORMAL -> presetNormal
+        WaypointType.SECRET -> presetSecret
+        WaypointType.ETHERWARP -> presetEtherwarp
+        WaypointType.TP -> presetTp
+        WaypointType.BREAKWARP -> presetBreakwarp
+        WaypointType.BREAK -> presetBreak
+        WaypointType.SUPERBOOM -> presetSuperboom
+        WaypointType.CRYPT -> presetCrypt
+        WaypointType.PRINCE -> presetPrince
+        WaypointType.BAT_KILL -> presetBatKill
+        WaypointType.WALK -> presetWalk
     }
 
     @CommandParsable
     enum class WaypointType {
-        NONE, NORMAL, SECRET, ETHERWARP
+        NONE, NORMAL, SECRET, ETHERWARP, TP, BREAKWARP, BREAK, SUPERBOOM, CRYPT, PRINCE, BAT_KILL, WALK;
+
+        // you land on it from afar (Route Lines: full line)
+        val warps get() = this == ETHERWARP || this == TP || this == BREAKWARP
+    }
+
+    enum class SecretKind {
+        CHEST, ITEM, BAT, ESSENCE, LEVER, KEY;
+
+        companion object {
+            val CLICKED = setOf(CHEST, ESSENCE, LEVER, KEY)
+            val ITEMS = setOf(ITEM)
+            val BATS = setOf(BAT)
+        }
     }
 
     // Field names+order = saved pack format.
@@ -145,6 +192,8 @@ object DungeonWaypoints : Module(
         // RouteRules. All null (= not written) without routes. order = step from 1; entries = RoomVariant keys the route is for; fallback = the route of every other variant.
         val route: String? = null, val order: Int? = null, val entries: List<String>? = null, val fallback: Boolean? = null,
         val long: Boolean? = null,
+        // WaypointRules. secretKind: of a SECRET; custom = a type of the player's own, by name; link = position of the secret waypoint it goes away with.
+        val secretKind: SecretKind? = null, val custom: String? = null, val hideText: Boolean? = null, val link: BlockPos? = null,
     ) {
         inline val isSecret: Boolean get() = type == WaypointType.SECRET
     }

@@ -110,7 +110,7 @@ object Sim {
     }
 
     // sim's own line (not Hypixel), marked
-    fun note(text: String) = chat("§8[§6ADS§8] §7$text")
+    fun note(text: String) = chat("§8[§6${if (com.engineerclient.roomeditor.RoomEditor.active) "Room Editor" else "ADS"}§8] §7$text")
 
     fun legacy(text: String): Component {
         val out = Component.empty()
