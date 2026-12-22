@@ -45,13 +45,19 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         fill()
     }
 
+    // a filter does nothing to a search, so it ends it
+    private fun pick(to: RoomListView) {
+        box?.value = ""
+        show(to)
+    }
+
     private fun fill() {
         val pack = SecretWaypoints.pack ?: return
         filledAt = WaypointStore.revision
-        val rooms = pack.designs.distinctBy { it.name }.filter { it.name.contains(search.trim(), ignoreCase = true) }.map { d ->
+        val rooms = pack.designs.distinctBy { it.name }.map { d ->
             RoomListView.Room(d, d.name, RoomTag.of(d.type, d.shape), d.shape, secrets(d), RoomEditor.routes(d.name).size, RoomMarks.of(d.name).isNotEmpty())
         }
-        sections = view.sections(rooms)
+        sections = view.find(rooms, search)
         total = sections.sumOf { it.rooms.size }
     }
 
@@ -62,7 +68,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         if (filledAt != WaypointStore.revision) fill()
         val count = "$total room${if (total == 1) "" else "s"}"
         g.text(font, "§7$count", winX + winW - 12 - font.width(count), winY + 13, -1)
-        if (total == 0) return g.centeredText(font, if (view.toFix) "No room to fix here. Set a key in Waypoints > Mark Room To Fix" else "No room found", width / 2, height / 2, GREY)
+        if (total == 0) return g.centeredText(font, if (view.toFix && search.isBlank()) "No room to fix here. Set a key in Waypoints > Mark Room To Fix" else "No room found", width / 2, height / 2, GREY)
         val x0 = winX + 10
         val w = winW - 24
         val cols = max(1, (w + GAP) / (CARD_W + GAP))
@@ -70,7 +76,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
             var y = from
             for (s in sections) {
                 val start = y
-                val closed = s.title != null && s.key in view.closed
+                val closed = s.title != null && s.key in view.looking(search).closed
                 if (s.title != null) y += TITLE_H
                 val stuck = s.title != null && !closed && start < top
                 if (!closed) {
@@ -92,7 +98,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
     private fun title(g: GuiGraphicsExtractor, key: String, title: String, closed: Boolean, x: Int, y: Int, w: Int, stuck: Boolean, at: Int) {
         if (stuck) g.fill(x, y, x + w, y + TITLE_H, 0xFF121216.toInt())
         // folded from further down, the list stays on it
-        val hot = area(x, y, w, TITLE_H) { scroll = min(scroll, at); keep(view.fold(key)) }
+        val hot = area(x, y, w, TITLE_H) { if (search.isBlank()) { scroll = min(scroll, at); keep(view.fold(key)) } }
         val text = (if (closed) "▸ " else "▾ ") + "§l$title"
         g.text(font, text, x, y + 3, if (hot) ACCENT else -1)
         g.fill(x + font.width(text) + 6, y + 7, x + w, y + 8, if (hot) 0x60FFFFFF else 0x30FFFFFF)
@@ -115,25 +121,25 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         val y2 = y1 + BUTTON_H + 4
         val resetW = font.width("Reset") + 12
         val resetX = winX + winW - 12 - resetW
-        if (view != RoomListView() || search.isNotEmpty()) button(g, "Reset", resetX, y2, resetW, "Every room again, by name.") { box?.value = ""; show(RoomListView()) }
+        if (view != RoomListView() || search.isNotEmpty()) button(g, "Reset", resetX, y2, resetW, "Every room again, by name.") { pick(RoomListView()) }
         else {
             g.fill(resetX, y2, resetX + resetW, y2 + BUTTON_H, 0x0CFFFFFF)
             g.centeredText(font, "Reset", resetX + resetW / 2, y2 + 4, 0xFF606060.toInt())
         }
         x = winX + 10
-        for (c in RoomCategory.entries) chip(c.label, view.about(c), view.on(c), y2) { right -> show(if (right) view.only(c) else view.toggle(c)) }
+        for (c in RoomCategory.entries) chip(c.label, view.about(c), view.on(c), y2) { right -> pick(if (right) view.only(c) else view.toggle(c)) }
         x += 8
         chip("Routes: ${view.routes.label}", "Only rooms with a route, or without one. Click: next.", view.routes != RouteFilter.ANY, y2) { back ->
-            show(view.copy(routes = RouteFilter.entries[(view.routes.ordinal + if (back) -1 else 1).mod(RouteFilter.entries.size)]))
+            pick(view.copy(routes = RouteFilter.entries[(view.routes.ordinal + if (back) -1 else 1).mod(RouteFilter.entries.size)]))
         }
-        chip("To Fix", "Only rooms you marked in a run. The tag goes once their notes are done.", view.toFix, y2) { show(view.copy(toFix = !view.toFix)) }
+        chip("To Fix", "Only rooms you marked in a run. The tag goes once their notes are done.", view.toFix, y2) { pick(view.copy(toFix = !view.toFix)) }
 
         val y3 = y2 + BUTTON_H + 4
         val open = RoomCategory.entries.filter { c -> c.tags.size > 1 && view.on(c) }
         if (open.isEmpty()) return y3 + 2
         x = winX + 10
         for (c in open) {
-            for (t in c.tags) chip(t.label, "Click: takes it out or puts it back. Right click: only this one, again for all.", t in view.tags, y3) { right -> show(if (right) view.only(t) else view.toggle(t)) }
+            for (t in c.tags) chip(t.label, "Click: takes it out or puts it back. Right click: only this one, again for all.", t in view.tags, y3) { right -> pick(if (right) view.only(t) else view.toggle(t)) }
             x += 8
         }
         return y3 + BUTTON_H + 6

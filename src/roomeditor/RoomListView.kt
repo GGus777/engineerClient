@@ -67,6 +67,11 @@ data class RoomListView(
         RouteFilter.WITHOUT -> r.routes == 0
     }
 
+    // A room looked for by name is found whatever is picked or folded: only the order stays
+    fun looking(text: String) = if (text.isBlank()) this else RoomListView(sort, down)
+
+    fun <T> find(rooms: List<Room<T>>, text: String) = looking(text).sections(rooms.filter { it.name.contains(text.trim(), ignoreCase = true) })
+
     // Cut by type as soon as two categories are shown, whatever the order: that goes inside each part. By size only within one category.
     // Rooms that are equal in the order go by name, A to Z
     fun <T> sections(rooms: List<Room<T>>): List<Section<T>> {

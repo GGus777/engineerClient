@@ -63,6 +63,16 @@ class RoomListViewTest {
         assertEquals(listOf<String?>(null), classic.copy(sort = RoomSort.SECRETS).titles())
     }
 
+    @Test fun aSearchFindsARoomWhateverIsPickedOrFolded() {
+        val v = RoomListView(RoomSort.SIZE, true, setOf(RoomTag.PUZZLE), RouteFilter.WITHOUT, true, setOf("Classic"))
+        assertEquals(emptyList(), v.sections(rooms))
+        assertEquals(listOf("Museum"), v.find(rooms, " muse ").flatMap { it.rooms })
+        assertEquals(emptySet(), v.looking("muse").closed)
+        // the filters are back once the search is empty
+        assertEquals(v, v.looking(" "))
+        assertEquals(emptyList(), v.find(rooms, ""))
+    }
+
     @Test fun filtersAddUp() {
         assertEquals(listOf("Layers", "Museum"), RoomListView(routes = RouteFilter.WITH).names())
         assertEquals(listOf("Layers"), RoomListView(routes = RouteFilter.WITH, toFix = true).names())
