@@ -63,6 +63,15 @@ class RoomListViewTest {
         assertEquals(listOf<String?>(null), classic.copy(sort = RoomSort.SECRETS).titles())
     }
 
+    @Test fun aFoldedPartIsItsTitleAlone() {
+        val title = partHeight(11, titled = true, folded = true, cols = 5)
+        assertEquals(title, partHeight(140, titled = true, folded = true, cols = 5))
+        // 11 rooms by 5 = 3 rows
+        val rows = partHeight(11, titled = false, folded = false, cols = 5)
+        assertEquals(3 * partHeight(1, titled = false, folded = false, cols = 5), rows)
+        assertEquals(true, partHeight(11, titled = true, folded = false, cols = 5) > title + rows)
+    }
+
     @Test fun aSearchFindsARoomWhateverIsPickedOrFolded() {
         val v = RoomListView(RoomSort.SIZE, true, setOf(RoomTag.PUZZLE), RouteFilter.WITHOUT, true, setOf("Classic"))
         assertEquals(emptyList(), v.sections(rooms))

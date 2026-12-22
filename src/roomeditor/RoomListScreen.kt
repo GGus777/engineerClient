@@ -72,11 +72,13 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         val x0 = winX + 10
         val w = winW - 24
         val cols = max(1, (w + GAP) / (CARD_W + GAP))
+        // known before drawing: a part folded near the end leaves no empty frame
+        contentH = sections.sumOf { partHeight(it.rooms.size, it.title != null, folded(it), cols) }
         scrolled(g, x0, top, w, winY + winH - 8 - top) { from ->
             var y = from
             for (s in sections) {
                 val start = y
-                val closed = s.title != null && s.key in view.looking(search).closed
+                val closed = folded(s)
                 if (s.title != null) y += TITLE_H
                 val stuck = s.title != null && !closed && start < top
                 if (!closed) {
@@ -85,8 +87,8 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
                         if (cy + CARD_H < top || cy > winY + winH) continue
                         card(g, pack, d, x0 + i % cols * (CARD_W + GAP), cy, if (stuck) top + TITLE_H else top)
                     }
-                    y += (s.rooms.size + cols - 1) / cols * (CARD_H + GAP) + if (s.title == null) 0 else GAP
                 }
+                y = start + partHeight(s.rooms.size, s.title != null, closed, cols)
                 // after its rooms, which go under it. The next part pushes it out
                 if (s.title != null && y > top) title(g, s.key, s.title, closed, x0, if (stuck) min(top, y - TITLE_H) else start, w, stuck, start - from)
             }
@@ -94,18 +96,22 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         }
     }
 
+    private fun folded(s: RoomListView.Section<*>) = s.title != null && search.isBlank() && s.key in view.closed
+
     // at = where its part starts in the list
     private fun title(g: GuiGraphicsExtractor, key: String, title: String, closed: Boolean, x: Int, y: Int, w: Int, stuck: Boolean, at: Int) {
         // from a little above: scaled, the cut lets a line of the photos through
         if (stuck) g.fill(x, y - 2, x + w, y + TITLE_H, 0xFF121216.toInt())
         // folded from further down, the list stays on it
-        val hot = area(x, y, w, TITLE_H) { if (search.isBlank()) { scroll = min(scroll, at); keep(view.fold(key)) } }
+        val folds = search.isBlank()
+        val hot = area(x, y, w, TITLE_H) { if (search.isBlank()) { scroll = min(scroll, at); keep(view.fold(key)) } } && folds
         val color = if (hot) ACCENT else -1
         // the font's own arrows are hardly seen
-        for (i in 0..3) if (closed) g.fill(x + 2 + i, y + 3 + i, x + 3 + i, y + 10 - i, color) else g.fill(x + i, y + 5 + i, x + 7 - i, y + 6 + i, color)
+        if (folds) for (i in 0..3) if (closed) g.fill(x + 2 + i, y + 3 + i, x + 3 + i, y + 10 - i, color) else g.fill(x + i, y + 5 + i, x + 7 - i, y + 6 + i, color)
         val text = "§l$title"
-        g.text(font, text, x + 11, y + 3, color)
-        g.fill(x + font.width(text) + 17, y + 7, x + w, y + 8, if (hot) 0x60FFFFFF else 0x30FFFFFF)
+        val tx = if (folds) x + 11 else x
+        g.text(font, text, tx, y + 3, color)
+        g.fill(tx + font.width(text) + 6, y + 7, x + w, y + 8, if (hot) 0x60FFFFFF else 0x30FFFFFF)
     }
 
     // where the rooms begin under it
@@ -125,7 +131,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         val y2 = y1 + BUTTON_H + 4
         val resetW = font.width("Reset") + 12
         val resetX = winX + winW - 12 - resetW
-        if (view != RoomListView() || search.isNotEmpty()) button(g, "Reset", resetX, y2, resetW, "Every room again, by name.") { pick(RoomListView()) }
+        if (view != RoomListView.DEFAULT || search.isNotEmpty()) button(g, "Reset", resetX, y2, resetW, "Every room again, by name.") { pick(RoomListView.DEFAULT) }
         else {
             g.fill(resetX, y2, resetX + resetW, y2 + BUTTON_H, 0x0CFFFFFF)
             g.centeredText(font, "Reset", resetX + resetW / 2, y2 + 4, 0xFF606060.toInt())
@@ -164,11 +170,13 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         g.centeredText(font, (if (RoomMarks.of(d.name).isEmpty()) "" else "§6to fix §8| ") + if (n == 0) "§8no route" else "§a$n route${if (n == 1) "" else "s"}", x + CARD_W / 2, y + PHOTO_H + 30, -1)
     }
 
-    private companion object {
-        const val CARD_W = 117
-        const val PHOTO_H = 62
-        const val CARD_H = PHOTO_H + 42
-        const val GAP = 6
-        const val TITLE_H = 16
-    }
 }
+
+private const val CARD_W = 117
+private const val PHOTO_H = 62
+private const val CARD_H = PHOTO_H + 42
+private const val GAP = 6
+private const val TITLE_H = 16
+
+internal fun partHeight(rooms: Int, titled: Boolean, folded: Boolean, cols: Int): Int =
+    (if (titled) TITLE_H else 0) + if (folded) 0 else (rooms + cols - 1) / cols * (CARD_H + GAP) + if (titled) GAP else 0

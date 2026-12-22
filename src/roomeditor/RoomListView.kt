@@ -4,7 +4,7 @@ package com.engineerclient.roomeditor
 enum class RoomCategory(val label: String) {
     CLASSIC("Classic"), PUZZLE("Puzzle"), MINIBOSS("Minibosses"), TRAP("Traps"), ALWAYS("Always Present");
 
-    val tags: List<RoomTag> get() = RoomTag.entries.filter { it.category == this }
+    val tags: List<RoomTag> by lazy { RoomTag.entries.filter { it.category == this } }
 }
 
 // What a room is, one each. In a category of several they are its sub-tags. Names = saved
@@ -104,6 +104,7 @@ data class RoomListView(
 
     companion object {
         val ALL = RoomTag.entries.toSet()
+        val DEFAULT = RoomListView()
         val SIZES = listOf("1x1", "1x2", "1x3", "1x4", "L", "2x2")
         private val PARTS = RoomCategory.entries.map { it.label } + SIZES + "Other"
 
