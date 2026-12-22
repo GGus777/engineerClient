@@ -1,0 +1,44 @@
+package com.engineerclient.roomeditor
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RoomHistoryTest {
+    @Test fun backAndForth() {
+        val h = RoomHistory(0)
+        for (i in 1..3) assertTrue(h.edited(i))
+        assertEquals(listOf(2, 1), listOf(h.undo(), h.undo()))
+        assertEquals(2, h.redo())
+        assertEquals(2, h.now)
+        assertTrue(h.edited(9))
+        assertNull(h.redo(), "a new edit drops what was undone")
+        assertEquals(listOf(2, 1, 0, null), List(4) { h.undo() })
+    }
+
+    @Test fun whatChangesNothingIsNoStep() {
+        val h = RoomHistory(0)
+        h.edited(1)
+        assertFalse(h.edited(1))
+        h.undo()
+        // the store reports the undone state as an edit too
+        assertFalse(h.edited(0))
+        assertEquals(1, h.redo())
+    }
+
+    @Test fun depthIsBounded() {
+        val h = RoomHistory(0, depth = 2)
+        for (i in 1..5) h.edited(i)
+        assertEquals(listOf(4, 3, null), List(3) { h.undo() })
+    }
+
+    @Test fun rebaseIsNoStep() {
+        val h = RoomHistory(0)
+        h.edited(1)
+        h.rebase(7)
+        h.edited(8)
+        assertEquals(listOf(7, 0), listOf(h.undo(), h.undo()))
+    }
+}

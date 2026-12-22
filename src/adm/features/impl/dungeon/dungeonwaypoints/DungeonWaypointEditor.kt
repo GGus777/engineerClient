@@ -215,7 +215,7 @@ internal object WaypointEditor {
         val name = room.data?.name ?: return
         val route = RouteView.routeOf(room)
         // hidden routes may have a step on this block too
-        val old = own.filter { it.blockPos == rel && WaypointView.shows(room, it) }.maxByOrNull { if (it.route != null) 1 else 0 }
+        val old = ownAt(room, own, rel)
         if (DungeonWaypoints.allowTextEdit && mc.player?.isCrouching == true) {
             val box = room.getRelativeAABB(boxAt(pos))
             mc.gui.setScreen(TextPromptScreen("Waypoint Name") { text ->
@@ -248,7 +248,8 @@ internal object WaypointEditor {
         val pos = target() ?: return
         val own = WaypointStore.editable(room) ?: return
         val rel = room.getRelativeCoords(pos)
-        val old = own.filter { it.blockPos == rel && WaypointView.shows(room, it) }.maxByOrNull { if (it.route != null) 1 else 0 }
+        if (RoomEditor.editing) RoomEditor.moving?.let { return moveTo(room, own, it, pos, rel) }
+        val old = ownAt(room, own, rel)
         if (old != null) {
             event.cancel()
             mc.gui.setScreen(WaypointScreen(room, own, old))
@@ -258,6 +259,29 @@ internal object WaypointEditor {
             RoomEditor.addStep(room.data?.name ?: return, own, newWaypoint(rel, room.getRelativeAABB(boxAt(pos))), RouteView.routeOf(room), numbersNext())
             WaypointStore.roomEdited(room)
         }
+    }
+
+    private fun ownAt(room: DungeonRoom, own: List<DungeonWaypoint>, rel: BlockPos) =
+        own.filter { it.blockPos == rel && WaypointView.shows(room, it) }.maxByOrNull { if (it.route != null) 1 else 0 }
+
+    // keeps its text, link, number and look; a box or kind of secret taken from the old block is the new one's
+    private fun moveTo(room: DungeonRoom, own: MutableList<DungeonWaypoint>, w: DungeonWaypoint, pos: BlockPos, rel: BlockPos) {
+        if (rel != w.blockPos && WaypointView.visible(room).any { it.blockPos == pos }) return modMessage("§cThere is a waypoint here already.")
+        RoomEditor.moving = null
+        if (rel == w.blockPos) return modMessage("§7Not moved.")
+        val fitted = room.getRelativeAABB(blockBox(room.getRealCoords(w.blockPos))) == w.aabb
+        val to = w.copy(
+            blockPos = rel, aabb = if (fitted) room.getRelativeAABB(blockBox(pos)) else w.aabb,
+            secretKind = if (w.isSecret) secretKindAt(pos) ?: w.secretKind else w.secretKind,
+        )
+        if (!WaypointRules.move(own, w, to)) return modMessage("§cYour waypoints changed meanwhile, try again.")
+        WaypointStore.roomEdited(room)
+    }
+
+    fun insertAtTarget() {
+        val room = DungeonUtils.currentRoom ?: return
+        val own = WaypointStore.editable(room) ?: return
+        RoomEditor.insertAfter(room.data?.name ?: return, own, target()?.let { ownAt(room, own, room.getRelativeCoords(it)) })
     }
 
     private fun numbersNext(): Boolean = with(DungeonWaypoints) { numbered(waypointType, nextCustom) }
@@ -285,8 +309,10 @@ internal object WaypointEditor {
         custom = DungeonWaypoints.nextCustom,
     )
 
+    private fun blockBox(pos: BlockPos): AABB = pos.getBlockBounds() ?: AABB(BlockPos.ZERO)
+
     private fun boxAt(pos: BlockPos): AABB = with(DungeonWaypoints) {
-        if (useBlockSize) pos.getBlockBounds() ?: AABB(BlockPos.ZERO)
+        if (useBlockSize) blockBox(pos)
         else AABB(BlockPos.ZERO).inflate((sizeX - 1.0) / 2.0, (sizeY - 1.0) / 2.0, (sizeZ - 1.0) / 2.0)
     }
 }

@@ -24,7 +24,7 @@ import kotlin.math.sqrt
 // One waypoint of the edit pack: everything it holds. Each click is saved at once, the text when the page closes.
 class WaypointScreen(private val room: DungeonRoom, private val list: MutableList<DungeonWaypoint>, private var w: DungeonWaypoint) : RoomUi("Waypoint", null) {
     override val winW get() = 440
-    override val winH get() = 286
+    override val winH get() = if (RoomEditor.editing) 286 + ROW else 286
 
     private var text = w.title.orEmpty()
     private var newType = ""
@@ -95,12 +95,20 @@ class WaypointScreen(private val room: DungeonRoom, private val list: MutableLis
         DungeonWaypoints.nextType(type)
         if (custom != null) { DungeonWaypoints.nextCustom = custom.name; DungeonWaypoints.color = Color(custom.rgba); DungeonWaypoints.filled = custom.filled }
         if (type == (w.type ?: WaypointType.NONE) && custom?.name == w.custom) return
-        change {
-            it.copy(type = type.takeIf { t -> t != WaypointType.NONE }, custom = custom?.name, color = DungeonWaypoints.color.copy(),
-                filled = custom?.filled ?: it.filled, secretKind = it.secretKind.takeIf { type == WaypointType.SECRET })
-        }
+        // one change to undo, the number with it
+        val made = w.copy(type = type.takeIf { t -> t != WaypointType.NONE }, custom = custom?.name, color = DungeonWaypoints.color.copy(),
+            filled = custom?.filled ?: w.filled, secretKind = w.secretKind.takeIf { type == WaypointType.SECRET })
+        list[index()] = made
+        w = made
+        sure = false
         // else the player's own choice stays; a walk point is nothing off the line
-        if (was != now || type == WaypointType.WALK) setNumbered(now)
+        if (was != now || type == WaypointType.WALK) {
+            val i = index()
+            w.order?.let { place = it }
+            RouteRules.setNumbered(list, w, now, place)
+            w = list[i]
+        }
+        WaypointStore.roomEdited(room)
     }
 
     override fun draw(g: GuiGraphicsExtractor) {
@@ -183,6 +191,13 @@ class WaypointScreen(private val room: DungeonRoom, private val list: MutableLis
                 button(g, k.label, rx + i % 3 * (third + 4), y + i / 3 * ROW, third, "Goes away when you take this kind of secret here. None chosen: any kind.", on = w.secretKind == k) { change { it.copy(secretKind = if (it.secretKind == k) null else k) } }
             }
         }
+        if (RoomEditor.editing) {
+            val y3 = winY + winH - 26 - ROW
+            button(g, "Move", rx, y3, half, "Then middle click its new place. Text, link and number stay.") { leaveFor { RoomEditor.moving = w } }
+            if (w.order != null && w.route == RoomEditor.route) button(g, "Insert After", x2, y3, half, "The next steps you place go right after this one. Key: ${RoomEditor.keyName(RoomEditorModule.insertKey)}") {
+                leaveFor { RoomEditor.insertAfter(room.data?.name ?: return@leaveFor, list, w) }
+            }
+        }
         val bottom = winY + winH - 26
         button(g, if (sure) "§cSure?" else "§cDelete", rx, bottom, half) {
             if (!sure) { sure = true; return@button }
@@ -193,6 +208,14 @@ class WaypointScreen(private val room: DungeonRoom, private val list: MutableLis
             onClose()
         }
         button(g, "Done", x2, bottom, half) { onClose() }
+    }
+
+    // the text is saved first: that makes a new w
+    private fun leaveFor(then: () -> Unit) {
+        if (index() < 0) return lost()
+        saveText()
+        then()
+        onClose()
     }
 
     private fun toggle(g: GuiGraphicsExtractor, label: String, on: Boolean, x: Int, y: Int, w: Int, about: String?, click: () -> Unit) =
@@ -229,12 +252,16 @@ class WaypointScreen(private val room: DungeonRoom, private val list: MutableLis
     }
 
     override fun removed() {
-        if (!gone && text != w.title.orEmpty()) {
-            if (index() >= 0) change { it.copy(title = text.trim().ifEmpty { null }) }
-            else EngineerClient.msg("§cYour waypoints changed meanwhile, the text was not saved.")
-        }
+        saveText()
         super.removed()
         ModuleManager.saveConfigurations()
+    }
+
+    private fun saveText() {
+        if (gone || text == w.title.orEmpty()) return
+        if (index() < 0) return EngineerClient.msg("§cYour waypoints changed meanwhile, the text was not saved.")
+        change { it.copy(title = text.trim().ifEmpty { null }) }
+        text = w.title.orEmpty()
     }
 
     private companion object {

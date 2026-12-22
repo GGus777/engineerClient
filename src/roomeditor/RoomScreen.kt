@@ -108,6 +108,8 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         var y = top
         g.text(font, "§lRoutes", x, y + 4, -1)
         button(g, "+ New Route", x + w - 80, y, 80, "Names a route, then opens the room to place its steps.") { ask("New Route") { name -> RoomEditor.newRoute(room, name); edit(pack, name) } }
+        button(g, "Undo", x + w - 168, y, 40, "Takes back your last change to this room's waypoints, routes or doors. In the room: ${RoomEditor.keyName(RoomEditorModule.undoKey)}") { RoomEditor.undo(room, false) }
+        button(g, "Redo", x + w - 124, y, 40, "In the room: ${RoomEditor.keyName(RoomEditorModule.redoKey)}") { RoomEditor.undo(room, true) }
         y += BUTTON_H + 4
         val fallback = RouteRules.fallback(list)
         for (name in RoomEditor.routes(room)) {

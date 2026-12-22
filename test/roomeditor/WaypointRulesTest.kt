@@ -137,4 +137,44 @@ class WaypointRulesTest {
         val back = ListSetting("Custom Waypoint Types", mutableListOf<CustomType>()).also { it.read(saved, Gson()) }
         assertEquals(listOf(mine), back.value.toList())
     }
+
+    @Test fun movedSecretsKeepTheirLinks() {
+        val l = route(WaypointType.SECRET, WaypointType.BAT_KILL, WaypointType.SECRET)
+        val old = l[0]
+        l[1] = l[1].copy(link = old.blockPos, title = "here")
+        RouteRules.add(l, wp(8, WaypointType.CRYPT).copy(link = old.blockPos), "B")
+        assertTrue(WaypointRules.move(l, old, old.copy(blockPos = BlockPos(50, 70, 0))))
+        assertEquals(listOf(50, 2, 3, 8), xs(l))
+        assertEquals(listOf(1, 2, 3, 1), l.map { it.order })
+        assertEquals(BlockPos(50, 70, 0), l[1].link)
+        assertEquals(old.blockPos, l[3].link, "another route's own link")
+        assertFalse(WaypointRules.move(l, old, old), "no longer in the list")
+    }
+
+    @Test fun linkStaysWithTheSecretLeftThere() {
+        val l = route(WaypointType.SECRET, WaypointType.BAT_KILL)
+        l[1] = l[1].copy(link = l[0].blockPos)
+        l += wp(1, WaypointType.SECRET)
+        WaypointRules.move(l, l[0], l[0].copy(blockPos = BlockPos(50, 70, 0)))
+        assertEquals(1, l[1].link?.x)
+    }
+
+    @Test fun nextNumberLeavesWalkPointsOut() {
+        val l = route(WaypointType.ETHERWARP, WaypointType.WALK, WaypointType.SECRET)
+        assertEquals(3, WaypointRules.numberAt(l, "A", null))
+        assertEquals(listOf(1, 2, 2, 3), (1..4).map { WaypointRules.numberAt(l, "A", it) })
+        assertEquals(1, WaypointRules.numberAt(l, "B", null))
+    }
+
+    @Test fun editsAreNamed() {
+        val l = route(WaypointType.ETHERWARP, WaypointType.SECRET)
+        fun name(edit: (MutableList<DungeonWaypoint>) -> Unit) = WaypointRules.edit(l, ArrayList(l).also(edit))
+        assertEquals("a waypoint added", name { RouteRules.add(it, wp(9), "A") })
+        assertEquals("a waypoint removed", name { RouteRules.remove(it, it[0]) })
+        assertEquals("2 waypoints removed", name { it.clear() })
+        assertEquals("a waypoint moved", name { WaypointRules.move(it, it[0], it[0].copy(blockPos = BlockPos(5, 5, 5))) })
+        assertEquals("the order of the steps", name { RouteRules.move(it, it[0], 1) })
+        assertEquals("a waypoint changed", name { it[0] = it[0].copy(title = "x") })
+        assertEquals("the doors of a route", name { RouteRules.assign(it, "0,0,N", "A") })
+    }
 }

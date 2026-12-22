@@ -1,10 +1,13 @@
 package com.engineerclient.roomeditor
 
 import com.adm.AdmMod.mc
+import com.adm.clickgui.settings.impl.KeybindSetting
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
 import com.adm.features.impl.dungeon.dungeonwaypoints.RouteRules
+import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointEditor
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointStore
+import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.SecretWaypoints
 import com.engineerclient.p3sim.Fight
@@ -26,6 +29,13 @@ object RoomEditor {
         private set
     // route steps go to; null = waypoints every route shows
     @Volatile var route: String? = null
+        set(v) { field = v; insert = null; moving = null }
+
+    // steps go before the last [tail] ones of the route
+    private class Insert(val pack: String, val room: String, val route: String, val tail: Int)
+    @Volatile private var insert: Insert? = null
+    // the next middle click puts it there
+    @Volatile var moving: DungeonWaypoint? = null
 
     // the Dungeonbreaker's mode now: true = what it breaks stays broken
     @Volatile var permaBreak = false
@@ -41,17 +51,17 @@ object RoomEditor {
     val here: Boolean get() = active && P3Sim.localSim
     val editing: Boolean get() = here && !testing
 
-    private class Draft { val variants = LinkedHashSet<String>(); var fallback = false }
-
     // routes without a step yet, by pack and room: a pack only knows routes by their steps, so what was given to one meanwhile waits here
-    private val allDrafts = HashMap<Pair<String, String>, LinkedHashMap<String, Draft>>()
+    private val allDrafts = HashMap<Pair<String, String>, LinkedHashMap<String, RouteDraft>>()
     private fun drafts(room: String) = allDrafts[DungeonWaypoints.editPackId to room]
-    private fun draft(room: String, name: String) = allDrafts.getOrPut(DungeonWaypoints.editPackId to room) { LinkedHashMap() }.getOrPut(name) { Draft() }
+    private fun draft(room: String, name: String) = allDrafts.getOrPut(DungeonWaypoints.editPackId to room) { LinkedHashMap() }.getOrPut(name) { RouteDraft() }
+    internal fun draftsOf(room: String): Map<String, RouteDraft> = drafts(room)?.let { LinkedHashMap(it) }.orEmpty()
+    internal fun restoreDrafts(room: String, to: Map<String, RouteDraft>) { allDrafts[DungeonWaypoints.editPackId to room] = LinkedHashMap(to) }
 
     fun routes(room: String): List<String> = (WaypointStore.editable(room)?.let(RouteRules::names).orEmpty() + drafts(room)?.keys.orEmpty()).distinct()
 
     fun newRoute(room: String, name: String) {
-        if (name !in routes(room)) draft(room, name)
+        if (name !in routes(room)) { draft(room, name); WaypointStore.draftsChanged(room) }
         route = name
     }
 
@@ -60,16 +70,16 @@ object RoomEditor {
 
     fun assign(room: String, variant: String, name: String?) {
         val list = WaypointStore.editable(room) ?: return
-        drafts(room)?.forEach { (n, d) -> if (n == name) d.variants += variant else d.variants -= variant }
+        drafts(room)?.replaceAll { n, d -> d.copy(variants = if (n == name) d.variants + variant else d.variants - variant) }
         RouteRules.assign(list, variant, name)
         WaypointStore.roomEdited(room)
     }
 
-    fun forgetDraft(room: String, name: String) { drafts(room)?.remove(name) }
+    fun forgetDraft(room: String, name: String) { if (drafts(room)?.remove(name) != null) WaypointStore.draftsChanged(room) }
 
-    // w as the next step of a route (null = no route)
+    // w as the next step of a route (null = no route), or where steps are being inserted
     fun addStep(room: String, list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, name: String?, numbered: Boolean) {
-        RouteRules.add(list, w, name, numbered)
+        RouteRules.add(list, w, name, numbered, insertPlace(room, list).takeIf { name == insert?.route })
         settleDraft(room, list, name ?: return)
     }
 
@@ -83,9 +93,48 @@ object RoomEditor {
     fun removeStep(room: String, list: MutableList<DungeonWaypoint>, w: DungeonWaypoint): Boolean {
         if (!RouteRules.remove(list, w)) return false
         val name = w.route ?: return true
-        if (list.none { it.route == name }) draft(room, name).let { it.variants += w.entries.orEmpty(); it.fallback = w.fallback == true }
+        if (list.none { it.route == name }) {
+            val d = draft(room, name)
+            drafts(room)!![name] = RouteDraft(d.variants + w.entries.orEmpty(), w.fallback == true)
+        }
         return true
     }
+
+    // the place in the order the next step takes, null = last
+    fun insertPlace(room: String, list: List<DungeonWaypoint>): Int? =
+        insert?.takeIf { it.pack == DungeonWaypoints.editPackId && it.room == room }?.let { RouteRules.placeBefore(list, it.route, it.tail) }
+
+    // the steps placed from now on go after w; null = last again
+    fun insertAfter(room: String, list: List<DungeonWaypoint>, w: DungeonWaypoint?) {
+        val was = insert != null
+        insert = null
+        if (w == null) { if (was) EngineerClient.msg("§7New steps go last again."); return }
+        val name = w.route
+        val tail = RouteRules.stepsAfter(list, w)
+        if (name == null || name != route || tail == null) return EngineerClient.msg("§cThat waypoint is no step of the route you are editing.")
+        if (tail == 0) return EngineerClient.msg("§7That is the last step: new ones go after it already.")
+        insert = Insert(DungeonWaypoints.editPackId, room, name, tail)
+        EngineerClient.msg("§aInserting§7: new steps go after this one. §f${keyName(RoomEditorModule.insertKey)}§7 with no step in sight ends it.")
+    }
+
+    // WaypointStore, on every edit: the place steps are inserted at stays where it was
+    internal fun onEdit(room: String, before: List<DungeonWaypoint>, after: List<DungeonWaypoint>) {
+        val i = insert ?: return
+        if (i.room != room || i.pack != DungeonWaypoints.editPackId) return
+        val tail = RouteRules.stepsAfterEdit(before, after, i.route, i.tail)
+        insert = if (tail == 0) null else Insert(i.pack, i.room, i.route, tail)
+    }
+
+    fun undo(room: String, redo: Boolean) {
+        moving = null
+        val what = WaypointStore.undo(room, redo)
+        EngineerClient.msg(if (what == null) "§7Nothing to ${if (redo) "redo" else "undo"}." else "§7${if (redo) "Redone" else "Undone"}: §f$what§7.")
+    }
+
+    fun undoHere(redo: Boolean) { undo(DungeonUtils.currentRoom?.data?.name ?: return, redo) }
+    fun insertHere() { WaypointEditor.insertAtTarget() }
+
+    fun keyName(key: KeybindSetting): String = key.value.displayName.string
 
     // every waypoint without a route -> one route
     fun adopt(room: String, list: MutableList<DungeonWaypoint>, name: String) {
@@ -111,7 +160,8 @@ object RoomEditor {
     fun prepare(room: RoomBuild?) { next = room }
     val preparing: Boolean get() = next != null
     fun begin() { build = next; next = null; phoenix = false; wornMask = 0; RoomEditorMobs.preload() }
-    fun end() { build = null; testing = false; RoomEditorMobs.forget() }
+    // route stays: when a room is opened from another, it is the new one's already
+    fun end() { insert = null; moving = null; build = null; testing = false; RoomEditorMobs.forget() }
 
     @JvmStatic fun fill(chunk: ChunkAccess) { build?.fill(chunk) }
 
@@ -122,7 +172,7 @@ object RoomEditor {
         mode(p)
         refreshMobs()
         Fight.later(20, "room editor welcome") {
-            Sim.note("§f${plan?.name}§7. Middle click: place a waypoint, or open the one you look at. §f${RoomEditorModule.testKey.value.displayName.string}§7: try the route. Right click with the Dungeonbreaker: classic or permanent. Nether Star or /roomeditor: doors and routes.")
+            Sim.note("§f${plan?.name}§7. Middle click: place a waypoint, or open the one you look at. §f${RoomEditorModule.testKey.value.displayName.string}§7: try the route. Right click with the Dungeonbreaker: classic or permanent. §f${keyName(RoomEditorModule.undoKey)}§7: undo. Nether Star or /roomeditor: doors and routes.")
         }
     }
 
@@ -155,6 +205,7 @@ object RoomEditor {
     fun toggleTest() {
         if (!here) return
         testing = !testing
+        moving = null
         if (testing) WaypointStore.clearClicks()
         val start = testing
         SimServer.run("room editor mode") {

@@ -9,6 +9,9 @@ import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWa
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.modMessage
 import com.engineerclient.EngineerClient
+import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RoomHistory
+import com.engineerclient.roomeditor.RoomState
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -25,6 +28,8 @@ internal object WaypointStore {
     private val edits = AtomicInteger()
     // packs and selection change on the client thread only
     private val client by lazy { mc.asCoroutineDispatcher() }
+    // by pack and room, from the first look at a room till packs are read again. Client thread
+    private val histories = HashMap<Pair<String, String>, RoomHistory<RoomState>>()
     @Volatile private var loadedStamp: List<Long>? = null
 
     val revision: Int get() = version.get()
@@ -40,7 +45,28 @@ internal object WaypointStore {
     }
 
     // null until the edit pack is read: a save before that would replace the file with this one room
-    fun editable(name: String): MutableList<DungeonWaypoint>? = if (!loaded) null else packs[DungeonWaypoints.editPackId]?.getOrPut(name) { ArrayList() }
+    fun editable(name: String): MutableList<DungeonWaypoint>? = if (!loaded) null else packs[DungeonWaypoints.editPackId]?.getOrPut(name) { ArrayList() }?.also { history(name, it) }
+
+    private fun state(room: String, list: List<DungeonWaypoint>) = RoomState(ArrayList(list), RoomEditor.draftsOf(room))
+    private fun history(room: String, list: List<DungeonWaypoint>) = histories.getOrPut(DungeonWaypoints.editPackId to room) { RoomHistory(state(room, list)) }
+
+    // a route without steps came or went: nothing to undo, but the states to come hold it
+    fun draftsChanged(room: String) { editable(room)?.let { history(room, it).rebase(state(room, it)) } }
+
+    // what was undone or done again; null = nothing to
+    fun undo(room: String, redo: Boolean): String? {
+        val list = editable(room) ?: return null
+        val history = history(room, list)
+        val before = history.now
+        val to = (if (redo) history.redo() else history.undo()) ?: return null
+        // the same list: pages hold on to it
+        list.clear()
+        list.addAll(to.waypoints)
+        RoomEditor.restoreDrafts(room, to.drafts)
+        RoomEditor.onEdit(room, before.waypoints, to.waypoints)
+        roomEdited(room)
+        return if (redo) WaypointRules.edit(before.waypoints, to.waypoints) else WaypointRules.edit(to.waypoints, before.waypoints)
+    }
 
     fun waypointCount(packId: String): Int = packs[packId]?.values?.sumOf { it.size } ?: -1
 
@@ -55,6 +81,11 @@ internal object WaypointStore {
         for (id in DungeonWaypoints.selectedPackIds) packs[id]?.get(name)?.let { list.addAll(it) }
         for (waypoint in list) waypoint.isClicked = false
         if (list.isEmpty()) merged.remove(name) else merged[name] = list
+        packs[packId]?.get(name)?.let { own ->
+            val history = history(name, own)
+            val before = history.now
+            if (history.edited(state(name, own))) RoomEditor.onEdit(name, before.waypoints, own)
+        }
         changed()
         val selected = DungeonWaypoints.selectedPackIds.toList()
         WaypointPackFileUtils.saveLater(packId, editPackCopy()) { loadedStamp = WaypointPackFileUtils.stamp(selected) }
@@ -98,6 +129,7 @@ internal object WaypointStore {
             if (edits.get() != before) return@withContext false
             packs = loaded
             merged = rooms
+            histories.clear()
             loadedStamp = stamp
             changed()
             true

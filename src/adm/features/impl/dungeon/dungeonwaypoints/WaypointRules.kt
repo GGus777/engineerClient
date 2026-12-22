@@ -34,6 +34,35 @@ object WaypointRules {
         return out
     }
 
+    // the number a step takes at that place of the route's order, null = last
+    fun numberAt(list: List<DungeonWaypoint>, route: String, at: Int?): Int =
+        RouteRules.steps(list, route).let { if (at == null) it else it.take(at - 1) }.count { it.type != WaypointType.WALK } + 1
+
+    // to in w's place in the list. What was linked to a moved secret follows it, unless another secret it sees is still there
+    fun move(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, to: DungeonWaypoint): Boolean {
+        val i = list.indexOfFirst { it === w }
+        if (i < 0) return false
+        list[i] = to
+        if (!w.isSecret) return true
+        fun together(a: DungeonWaypoint, b: DungeonWaypoint) = a.route == null || b.route == null || a.route == b.route
+        val left = list.filter { it.isSecret && it.blockPos == w.blockPos }
+        list.replaceAll { x -> if (x.link == w.blockPos && together(x, w) && left.none { together(x, it) }) x.copy(link = to.blockPos) else x }
+        return true
+    }
+
+    // what one edit did, in a few words
+    fun edit(before: List<DungeonWaypoint>, after: List<DungeonWaypoint>): String {
+        val n = after.size - before.size
+        fun bare(l: List<DungeonWaypoint>) = l.map { it.copy(order = null, entries = null, fallback = null) }
+        return when {
+            n != 0 -> (if (n == 1 || n == -1) "a waypoint" else "${if (n < 0) -n else n} waypoints") + if (n > 0) " added" else " removed"
+            before.map { it.blockPos } != after.map { it.blockPos } -> "a waypoint moved"
+            before.map { it.order } != after.map { it.order } -> "the order of the steps"
+            bare(before) != bare(after) -> "a waypoint changed"
+            else -> "the doors of a route"
+        }
+    }
+
     class Leg(val from: DungeonWaypoint, val to: DungeonWaypoint) { val walk: Boolean get() = to.type?.warps != true }
 
     // the ways still to go: those to a step already done are left out, walk points on them too

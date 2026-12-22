@@ -1,0 +1,32 @@
+package com.engineerclient.roomeditor
+
+import com.adm.clickgui.settings.impl.label
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
+import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointRules
+import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointStore
+import com.adm.utils.skyblock.dungeon.DungeonUtils
+
+// The Room Editor's lines under the waypoint Editor HUD: what the next middle click does.
+internal object RoomBar {
+    fun lines(): List<String> {
+        if (!RoomEditor.here) return emptyList()
+        val route = RoomEditor.route
+        val where = if (route == null) "§7Always Shown" else "§7Route §f$route"
+        if (RoomEditor.testing) return listOf("§aTesting §8| $where §8| §7${RoomEditor.keyName(RoomEditorModule.testKey)}: back to editing")
+        val breaker = "§7Breaker ${if (RoomEditor.permaBreak) "§aPermanent" else "§eClassic"} §8| §7${RoomEditor.keyName(RoomEditorModule.undoKey)}: undo"
+        val room = DungeonUtils.currentRoom?.data?.name ?: return listOf(where, breaker)
+        val list = WaypointStore.editable(room) ?: return listOf(where, breaker)
+        RoomEditor.moving?.let { w -> return listOf("§eMoving §f${WaypointRules.typeName(w)}§7: middle click its new place, or itself to leave it", breaker) }
+        return listOf("$where §8| ${next(room, list, route)}", breaker)
+    }
+
+    private fun next(room: String, list: List<DungeonWaypoint>, route: String?): String = with(DungeonWaypoints) {
+        val name = nextCustom ?: waypointType.label
+        if (route == null || waypointType == WaypointType.WALK || !numbered(waypointType, nextCustom)) return "§7Next §f$name"
+        val at = RoomEditor.insertPlace(room, list)
+        val number = WaypointRules.numberAt(list, route, at)
+        "§7Next §b$number §f$name" + if (at == null) "" else " §e(inserting, ${RoomEditor.keyName(RoomEditorModule.insertKey)}: stop)"
+    }
+}

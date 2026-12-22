@@ -1,0 +1,39 @@
+package com.engineerclient.roomeditor
+
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+
+// a route without a step yet: what it was given meanwhile
+data class RouteDraft(val variants: Set<String> = emptySet(), val fallback: Boolean = false)
+
+data class RoomState(val waypoints: List<DungeonWaypoint>, val drafts: Map<String, RouteDraft>)
+
+// Undo and redo of one room, a state per edit. Pure.
+class RoomHistory<T>(now: T, private val depth: Int = 100) {
+    var now: T = now
+        private set
+    private val before = ArrayDeque<T>()
+    private val after = ArrayDeque<T>()
+
+    // false = nothing changed
+    fun edited(to: T): Boolean {
+        if (to == now) return false
+        before += now
+        if (before.size > depth) before.removeFirst()
+        after.clear()
+        now = to
+        return true
+    }
+
+    // the present as it is, without a step to undo
+    fun rebase(to: T) { now = to }
+
+    fun undo(): T? = go(before, after)
+    fun redo(): T? = go(after, before)
+
+    private fun go(from: ArrayDeque<T>, into: ArrayDeque<T>): T? {
+        val to = from.removeLastOrNull() ?: return null
+        into += now
+        now = to
+        return to
+    }
+}

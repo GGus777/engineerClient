@@ -9,6 +9,7 @@ import com.adm.utils.Colors
 import com.adm.utils.render.text
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.adm.utils.toFixed
+import com.engineerclient.roomeditor.RoomBar
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
 internal object EditorHud {
@@ -33,27 +34,36 @@ internal object EditorHud {
     private var nextZ = 0.0
     private var nextText = ""
 
+    private var roomLines: List<String> = emptyList()
     private var widthOf: String? = null
     private var width = 0
 
     fun draw(graphics: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
-        if (example) return graphics.panel(PLACING, exampleText, Colors.MINECRAFT_RED)
-        if (!DungeonWaypoints.editing) return 0 to 0
+        if (example) { roomLines = emptyList(); return graphics.panel(PLACING, exampleText, Colors.MINECRAFT_RED) }
+        roomLines = RoomBar.lines()
+        if (!DungeonWaypoints.editing) return graphics.panel(null, "", Colors.WHITE)
         val room = DungeonUtils.currentRoom ?: return 0 to 0
-        val pos = WaypointEditor.target() ?: return 0 to 0
+        val pos = WaypointEditor.target() ?: return graphics.panel(null, "", Colors.WHITE)
         val hovered = WaypointView.visible(room).firstOrNull { it.blockPos == pos }
         return if (hovered != null) graphics.panel(VIEWING, describe(hovered), hovered.color)
         else graphics.panel(PLACING, describeNext(), DungeonWaypoints.color)
     }
 
-    private fun GuiGraphicsExtractor.panel(title: String, body: String, color: Color): Pair<Int, Int> {
+    private fun GuiGraphicsExtractor.panel(title: String?, body: String, color: Color): Pair<Int, Int> {
         if (body !== widthOf) {
             widthOf = body
             width = mc.font.width(body)
         }
-        text(body, 0, 10, color)
-        centeredText(mc.font, title, width / 2, 0, Colors.WHITE.rgba)
-        return width to 19
+        // the Room Editor's lines come under it
+        val wide = roomLines.maxOfOrNull { mc.font.width(it) }?.coerceAtLeast(width) ?: width
+        var y = 0
+        if (title != null) {
+            text(body, (wide - width) / 2, 10, color)
+            centeredText(mc.font, title, wide / 2, 0, Colors.WHITE.rgba)
+            y = 20
+        }
+        for (line in roomLines) { centeredText(mc.font, line, wide / 2, y, Colors.WHITE.rgba); y += 10 }
+        return if (y == 0) 0 to 0 else wide to y - 1
     }
 
     private fun describe(w: DungeonWaypoint): String {

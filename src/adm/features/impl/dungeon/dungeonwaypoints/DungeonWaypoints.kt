@@ -51,9 +51,9 @@ object DungeonWaypoints : Module(
     // the Room Editor has its own edit and test modes
     val editing: Boolean get() = if (RoomEditor.here) RoomEditor.editing else allowEdits
 
-    private val editorHud by HUD("Editor HUD", "Shows information about the waypoint you're placing or looking at.", false) {
+    private val editorHud by HUD("Editor HUD", "The waypoint you're placing or looking at. In the Room Editor also the route, the next step's number and the Dungeonbreaker's mode.", false) {
         EditorHud.draw(this, it)
-    }.withStateHash { EngineerHudCache.tickWhile(editing && DungeonUtils.currentRoom != null) }
+    }.withStateHash { EngineerHudCache.tickWhile((editing || RoomEditor.here) && DungeonUtils.currentRoom != null) }
 
     private val settingsDropDown by DropdownSetting("Next Waypoint Settings", desc = "Shows settings for the next waypoint you place.")
     var waypointType by SelectorSetting("Waypoint Type", WaypointType.NONE, desc = "The type of waypoint you want to place.").withDependency { settingsDropDown }

@@ -115,6 +115,39 @@ class RouteRulesTest {
         assertFalse(RouteRules.move(l, wp(1).copy(route = "A", order = 1), 1), "not in the list")
     }
 
+    private fun order(l: List<DungeonWaypoint>, route: String = "A") = RouteRules.steps(l, route).map { it.blockPos.x }
+
+    @Test fun insertedStepsGoInOneAfterTheOther() {
+        val l = room()
+        RouteRules.assign(l, "0,0,N", "A")
+        val tail = RouteRules.stepsAfter(l, l.first { it.blockPos.x == 1 })!!
+        for (x in 10..11) RouteRules.add(l, wp(x), "A", at = RouteRules.placeBefore(l, "A", tail))
+        assertEquals(listOf(1, 10, 11, 2, 3), order(l))
+        assertEquals((1..5).toList(), RouteRules.steps(l, "A").map { it.order })
+        assertEquals(listOf(4, 5), order(l, "B"))
+        assertTrue(RouteRules.steps(l, "A").all { it.entries == listOf("0,0,N") })
+        RouteRules.add(l, wp(12), "A", numbered = false, at = 2)
+        assertEquals(listOf(1, 10, 11, 2, 3), order(l), "one without a number moves nothing")
+        assertNull(RouteRules.stepsAfter(l, l.last()))
+        assertNull(RouteRules.stepsAfter(l, l.first()))
+    }
+
+    @Test fun insertPlaceStaysPutThroughOtherEdits() {
+        fun after(edit: (MutableList<DungeonWaypoint>) -> Unit): Int {
+            val l = ArrayList<DungeonWaypoint>()
+            for (i in 1..5) RouteRules.add(l, wp(i), "A")
+            val before = ArrayList(l)
+            edit(l)
+            return RouteRules.stepsAfterEdit(before, l, "A", 3)
+        }
+        fun gone(x: Int) = after { l -> RouteRules.remove(l, l.first { it.blockPos.x == x }) }
+        assertEquals(listOf(3, 3, 2, 2, 2), (1..5).map(::gone), "steps gone before it, right after it, further on")
+        assertEquals(3, after { RouteRules.add(it, wp(9), "A", at = 3) }, "inserted there")
+        assertEquals(4, after { RouteRules.add(it, wp(9), "A") }, "added at the end")
+        assertEquals(3, after { RouteRules.add(it, wp(9), "B") })
+        assertEquals(0, after { it.clear() })
+    }
+
     private val type = object : TypeToken<MutableMap<String, MutableList<DungeonWaypoint>>>() {}.type
 
     @Test fun packsWithoutRoutesAreWrittenAsBefore() {

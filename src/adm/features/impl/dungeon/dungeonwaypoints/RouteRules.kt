@@ -32,12 +32,33 @@ object RouteRules {
     fun setFallback(list: MutableList<DungeonWaypoint>, route: String) =
         list.replaceAll { w -> if (w.route == null) w else w.copy(fallback = if (w.route == route) true else null) }
 
-    // w as the route's next step; not numbered (order null) = shown with the route, but no step of it
-    fun add(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, route: String?, numbered: Boolean = WaypointRules.numbered(w.type)) {
+    // w as the route's next step, or its at-th; not numbered (order null) = shown with the route, but no step of it
+    fun add(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, route: String?, numbered: Boolean = WaypointRules.numbered(w.type), at: Int? = null) {
         if (route == null) { list += w; return }
         val same = list.filter { it.route == route }
         list += w.copy(route = route, order = if (numbered) next(same) else null, entries = same.firstOrNull()?.entries, fallback = same.firstOrNull()?.fallback)
+        if (!numbered || at == null) return
+        val steps = steps(list, route).toMutableList()
+        steps.add((at - 1).coerceIn(0, steps.size - 1), steps.removeAt(steps.lastIndex))
+        renumber(list, steps)
     }
+
+    // Where steps are inserted is kept as how many come after it: steps added there leave that as it is. null = w is no step
+    fun stepsAfter(list: List<DungeonWaypoint>, w: DungeonWaypoint): Int? {
+        val steps = steps(list, w.route ?: return null)
+        val i = steps.indexOfFirst { it === w }
+        return if (i < 0) null else steps.size - 1 - i
+    }
+
+    // the same place after an edit: only steps added or removed behind it count
+    fun stepsAfterEdit(before: List<DungeonWaypoint>, after: List<DungeonWaypoint>, route: String, tail: Int): Int {
+        val a = steps(before, route); val b = steps(after, route)
+        val place = a.size - tail
+        val changed = a.indices.firstOrNull { it >= b.size || a[it].blockPos != b[it].blockPos } ?: a.size
+        return (if (changed > place || changed == place && b.size < a.size) tail + b.size - a.size else tail).coerceIn(0, b.size)
+    }
+
+    fun placeBefore(list: List<DungeonWaypoint>, route: String, tail: Int): Int = steps(list, route).size - tail + 1
 
     // every waypoint without a route -> one route, in list order
     fun adopt(list: MutableList<DungeonWaypoint>, route: String, numbered: (DungeonWaypoint) -> Boolean = { WaypointRules.numbered(it.type) }) {
@@ -56,7 +77,7 @@ object RouteRules {
 
     private fun next(steps: List<DungeonWaypoint>) = (steps.maxOfOrNull { it.order ?: 0 } ?: 0) + 1
 
-    private fun steps(list: List<DungeonWaypoint>, route: String) = list.filter { it.route == route && it.order != null }.sortedBy { it.order }
+    fun steps(list: List<DungeonWaypoint>, route: String) = list.filter { it.route == route && it.order != null }.sortedBy { it.order }
 
     private fun renumber(list: MutableList<DungeonWaypoint>, steps: List<DungeonWaypoint>) {
         // by identity: an imported pack may hold two equal steps
