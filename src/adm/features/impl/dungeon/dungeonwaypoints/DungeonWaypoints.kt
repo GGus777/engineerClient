@@ -79,7 +79,7 @@ object DungeonWaypoints : Module(
 
     private val splitsHud by HUD("Route Splits HUD", "In a test of the Room Editor: the time of each step and of the whole route, against your last, your best 10% and your best.", true, 10, 120) {
         RouteTimer.draw(this, it)
-    }.withStateHash { RouteTimer.hash() }
+    }.withStateHash { RouteTimer.hash() }.also { it.value.enabled = true } // a HUD you can switch off starts off
 
     private val settingsDropDown by DropdownSetting("Next Waypoint Settings", desc = "Shows settings for the next waypoint you place.")
     var waypointType by SelectorSetting("Waypoint Type", WaypointType.NONE, desc = "The type of waypoint you want to place.").withDependency { settingsDropDown }

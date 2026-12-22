@@ -147,6 +147,12 @@ class RouteTimesTest {
         assertEquals("§a", RouteTimer.color(5, RouteTimer.Column(null, null, null)))
     }
 
+    // found in the game: a toggleable HUD is off until it is switched on
+    @Test fun theSplitsHudStartsOn() {
+        val src = java.io.File("src/adm/features/impl/dungeon/dungeonwaypoints/DungeonWaypoints.kt").readText()
+        assertTrue(".withStateHash { RouteTimer.hash() }.also { it.value.enabled = true }" in src)
+    }
+
     @Test fun aLongRouteShowsTheRowsAroundTheCurrentOne() {
         assertEquals(0..4, RouteTimer.window(5, 3)); assertEquals(0..13, RouteTimer.window(30, 2)); assertEquals(13..26, RouteTimer.window(30, 20)); assertEquals(16..29, RouteTimer.window(30, 30))
     }

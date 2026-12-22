@@ -76,6 +76,7 @@ class RouteCompareScreen(private val plan: RoomPlan, previous: Screen?) : RoomUi
         if (timed.isEmpty()) { g.text(font, "§7No whole run yet from this door at this speed and ping.", x + 5, y, -1); return y + 12 }
         for ((r, times) in timed) {
             g.text(font, fit(r.name, 110), x + 5, y + 2, -1)
+            if (times.isEmpty()) g.text(font, "§8no secret on this route", x + 120, y + 2, -1)
             val per = ((w - 120) / 52).coerceAtLeast(1)
             times.forEachIndexed { i, ms -> g.text(font, "§b${i + 1} §f${RouteTimes.text(ms)}", x + 120 + i % per * 52, y + 2 + i / per * 11, -1) }
             y += ((times.size + per - 1) / per).coerceAtLeast(1) * 11 + 4
