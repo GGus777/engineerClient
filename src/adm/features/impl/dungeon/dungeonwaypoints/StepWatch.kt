@@ -33,7 +33,7 @@ internal object StepWatch {
     fun clear() { room = null; source = null; watches = emptyList(); blasts.clear(); broke.clear(); heldAt = null }
 
     // the start of a try: you are about to be put at the door
-    fun quiet() { quietUntil = System.currentTimeMillis() + 1000; heldAt = null }
+    fun quiet() { quietUntil = System.currentTimeMillis() + 1000; heldAt = null; SecretWaypoints.forget() }
     fun isQuiet() = System.currentTimeMillis() < quietUntil
     // gone back by hand: the step you stand on doesn't count until you leave
     fun hold() { heldAt = mc.player?.position() }

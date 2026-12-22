@@ -33,29 +33,35 @@ object RouteView {
     private class Chosen(val pack: String, val route: String)
     private val chosen = IdentityHashMap<DungeonRoom, Chosen>()
 
-    private var forRoom: DungeonRoom? = null
-    private var forRevision = -1
-    private var forCame: Came? = null
-    private var forEdited: String? = null
-    private var forPlan: RoomPlan? = null
-    private var forPack = ""
-    private var settled = false
-    private var route: String? = null
-    private var shown: List<List<DungeonWaypoint>> = emptyList()
-    // whose the lists of shown are, as of the last look at a room
-    var packs: List<String> = emptyList()
-        private set
-    // the route to name on screen, the edit pack's if it has one there; its place among that pack's
-    var named: String? = null
-        private set
-    var namedPack = ""
-        private set
-    var namedAt = 0
-        private set
-    var namedOf = 0
-        private set
+    // One for each room: a teammate's find elsewhere must not have the room you are in built again
+    private class View {
+        var revision = -1
+        var came: Came? = null
+        var edited: String? = null
+        var plan: RoomPlan? = null
+        var pack = ""
+        var settled = false
+        var route: String? = null
+        var shown: List<List<DungeonWaypoint>> = emptyList()
+        var packs: List<String> = emptyList()
+        var named: String? = null
+        var namedPack = ""
+        var namedAt = 0
+        var namedOf = 0
+    }
 
-    fun clear() { came.clear(); chosen.clear(); named = null; last = null; forRoom = null; forCame = null; settled = false; shown = emptyList(); packs = emptyList() }
+    private val views = IdentityHashMap<DungeonRoom, View>()
+    // of the last room asked for, as all below
+    private var at = View()
+    // whose the lists of shown are
+    val packs: List<String> get() = at.packs
+    // the route to name on screen, the edit pack's if it has one there; its place among that pack's
+    val named: String? get() = at.named
+    val namedPack: String get() = at.namedPack
+    val namedAt: Int get() = at.namedAt
+    val namedOf: Int get() = at.namedOf
+
+    fun clear() { came.clear(); chosen.clear(); last = null; views.clear(); at = View() }
 
     fun onEnter(room: DungeonRoom?) {
         if (room == null) return
@@ -68,10 +74,10 @@ object RouteView {
     }
 
     // the edit pack's
-    fun routeOf(room: DungeonRoom): String? { resolve(room); return route }
+    fun routeOf(room: DungeonRoom): String? = resolve(room).route
 
     // as of the last frame the room was drawn: for the HUD's state hash, which may not read a clock
-    fun namedIn(room: DungeonRoom): String? = if (room === forRoom) named else null
+    fun namedIn(room: DungeonRoom): String? = views[room]?.also { at = it }?.named
 
     // the door and build you came in by, as routes are given to; null = not known
     fun entryOf(room: DungeonRoom): String? = came[room]?.let { variantOf(room, it) }
@@ -94,34 +100,38 @@ object RouteView {
     }
 
     // Every selected pack's waypoints to show, a list for each pack, by its own route for the door. Same list until something changes.
-    fun shown(room: DungeonRoom): List<List<DungeonWaypoint>> { resolve(room); return shown }
+    fun shown(room: DungeonRoom): List<List<DungeonWaypoint>> = resolve(room).shown
 
-    private fun resolve(room: DungeonRoom) {
+    private fun resolve(room: DungeonRoom): View {
+        val v = views[room] ?: View().also { views[room] = it }
+        at = v
         val plan = if (RoomEditor.here) RoomEditor.plan else null
         val edited = if (plan != null) RoomEditor.route else null
         val pack = DungeonWaypoints.editPackId
         val revision = WaypointStore.revision
         val c = if (plan != null) null else came[room]
-        if (room === forRoom && revision == forRevision && c === forCame && plan === forPlan && edited == forEdited && pack == forPack && (settled || System.currentTimeMillis() < (c?.retryMs ?: 0L))) return
-        forRoom = room; forRevision = revision; forCame = c; forPlan = plan; forEdited = edited; forPack = pack
+        if (revision == v.revision && c === v.came && plan === v.plan && edited == v.edited && pack == v.pack && (v.settled || System.currentTimeMillis() < (c?.retryMs ?: 0L))) return v
+        v.revision = revision; v.came = c; v.plan = plan; v.edited = edited; v.pack = pack
         val lists = room.data?.name?.let { WaypointStore.lists(it) }.orEmpty()
         val routes = lists.any { (_, l) -> l.any { it.route != null } }
         val variant = if (plan != null) plan.variant.key else if (routes) c?.let { variantOf(room, it) } else null
-        route = edited
-        packs = lists.map { it.first }
-        named = null
-        shown = lists.map { (id, l) ->
+        v.route = edited
+        v.packs = lists.map { it.first }
+        v.named = null
+        val shown = lists.map { (id, l) ->
             val own = if (plan == null) chosen[room]?.takeIf { it.pack == id }?.route?.takeIf { n -> l.any { it.route == n } } else null
             val r = if (plan != null && id == pack) edited else own ?: RouteRules.pick(l, variant)
-            if (id == pack) route = r
+            if (id == pack) v.route = r
             if (plan == null && r != null) RouteRules.carryTaken(l, r)
-            if (r != null && (named == null || id == pack)) {
+            if (r != null && (v.named == null || id == pack)) {
                 val names = RouteRules.names(l)
-                named = r; namedPack = id; namedAt = names.indexOf(r) + 1; namedOf = names.size
+                v.named = r; v.namedPack = id; v.namedAt = names.indexOf(r) + 1; v.namedOf = names.size
             }
             l.filter { RouteRules.shows(it, r) }
         }
-        settled = !routes || c == null || c.known
+        v.shown = shown
+        v.settled = !routes || c == null || c.known
+        return v
     }
 
     // null and not known yet while the room or its chunks are still coming in: asked again
