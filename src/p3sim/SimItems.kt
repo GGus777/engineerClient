@@ -1131,7 +1131,7 @@ object SimItems {
         }
         // Broken on hit arrival, before your later moves: never a block you already walked into.
         if (held == "DUNGEONBREAKER") mine(p, at, stays = if (RoomEditor.active) v.getOrNull(5) == "1" else P3Sim.breakerPerma)
-        else Fight.afterPing("hit ignored") { sendBack() }
+        else Fight.afterPing("hit ignored", anyTry = true) { sendBack() }
     }
 
     // QuiverSimMixin (Player.getProjectile, client+server): Hypixel draws from quiver -> Last Breath w/o inventory arrows. null elsewhere.

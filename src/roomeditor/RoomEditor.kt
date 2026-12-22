@@ -89,7 +89,8 @@ object RoomEditor {
         private set
     // of this test; one of an earlier try may still be waiting for its ping
     @Volatile var tries = 0
-        private set
+        internal set
+    fun thisTry(run: () -> Unit): () -> Unit { val of = tries; return { if (of == tries) run() } }
 
     // pet and mask in this world: ADS keeps its own
     @Volatile var phoenix = false
@@ -253,7 +254,7 @@ object RoomEditor {
     val preparing: Boolean get() = next != null
     fun begin() { build = next; next = null; phoenix = false; wornMask = 0; blocks = null; place = null; RoomEditorMobs.preload() }
     // route stays: when a room is opened from another, it is the new one's already
-    fun end() { insert = null; moving = null; build = null; testing = false; clip = false; start = null; blocks = null; place = null; RoomEditorMobs.forget() }
+    fun end() { insert = null; moving = null; build = null; testing = false; clip = false; start = null; blocks = null; place = null; spawned = null; RoomEditorMobs.forget() }
 
     @JvmStatic fun fill(chunk: ChunkAccess) { build?.fill(chunk) }
 

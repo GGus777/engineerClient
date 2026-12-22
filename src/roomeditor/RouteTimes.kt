@@ -11,8 +11,8 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlin.math.ceil
 
-// One try of a route: when each step was done. ms from the start. from = steps already behind you when it began. Pure.
-class RouteRun(val size: Int, val from: Int) {
+// One try of a route: when each step was done. ms from the start. from = steps already behind you when it began. whole = began at the door: a walk point is no step, so from may be 0 past it. Pure.
+class RouteRun(val size: Int, val from: Int, private val whole: Boolean = from == 0) {
     private val at = arrayOfNulls<Int>(size)
     var ended = false
         private set
@@ -33,16 +33,16 @@ class RouteRun(val size: Int, val from: Int) {
     fun split(i: Int): Int? = if (i < from || i > from && at[i - 1] == null) null else behind(i)?.let { it - (behind(i - 1) ?: 0) }
     fun splits(): List<Int?> = (0 until size).map(::split)
 
-    // The last step ends it, once what was done just before it had time to be told
-    fun ends(now: Int): Boolean {
+    // The last step ends it, once what was done just before it had time to be told. settle = how long a step may still be refused
+    fun ends(now: Int, settle: Int = 0): Boolean {
         if (ended || size == 0) return false
         lastAt = at.filterNotNull().maxOrNull() ?: return false
-        if (missing.isEmpty() || at[size - 1] != null && now - at[size - 1]!! >= GRACE) ended = true
+        if (missing.isEmpty() && now - lastAt >= settle || at[size - 1] != null && now - at[size - 1]!! >= GRACE) ended = true
         return ended
     }
 
     // of the whole route from the door, nothing left out
-    val total: Int? get() = if (ended && from == 0 && missing.isEmpty()) lastAt else null
+    val total: Int? get() = if (ended && whole && missing.isEmpty()) lastAt else null
     // to say how long it took, whatever was left out
     val length: Int get() = lastAt
 

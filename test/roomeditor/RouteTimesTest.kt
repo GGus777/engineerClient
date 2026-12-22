@@ -147,6 +147,45 @@ class RouteTimesTest {
         assertEquals("§a", RouteTimer.color(5, RouteTimer.Column(null, null, null)))
     }
 
+    // a walk point first is no step: tried from there, every step is still ahead
+    @Test fun startedFromAStepHasNoTotalEvenWithEveryStepAhead() {
+        val r = RouteRun(2, 0, whole = false)
+        r.set(0, 1000); r.set(1, 2000)
+        assertTrue(r.ends(2000))
+        assertNull(r.total)
+        assertEquals(listOf<Int?>(1000, 1000), r.splits())
+    }
+
+    @Test fun aLastBreakTheServerRefusesDoesNotEndTheRoute() {
+        val r = RouteRun(2, 0)
+        r.set(0, 1000); r.set(1, 2000)
+        assertFalse(r.ends(2050, settle = 500))
+        r.set(1, null)
+        assertFalse(r.ends(9000, settle = 500))
+        r.set(1, 9500)
+        assertTrue(r.ends(10_000, settle = 500))
+        assertEquals(9500, r.total, "waiting for the answer isn't timed")
+    }
+
+    @Test fun aClickOfAnEarlierTestDoesNothingInTheNextOne() {
+        var ran = 0
+        val before = RoomEditor.tries
+        try {
+            val click = RoomEditor.thisTry { ran++ }
+            click(); assertEquals(1, ran)
+            RoomEditor.tries++
+            click(); assertEquals(1, ran)
+        } finally { RoomEditor.tries = before }
+        val fight = java.io.File("src/p3sim/Fight.kt").readText()
+        assertTrue("if (anyTry) run else com.engineerclient.roomeditor.RoomEditor.thisTry(run)" in fight && "{ if (phase === p) go() }" in fight)
+    }
+
+    @Test fun leavingTheWorldEndsTheTry() {
+        val src = java.io.File("src/adm/features/impl/dungeon/dungeonwaypoints/DungeonWaypoints.kt").readText()
+        assertTrue("on<LevelEvent.Unload> { mc.execute { RouteTimer.forget() } }" in src)
+        assertTrue("RouteTimer.forget()" in src.substringAfter("private fun forgetRun()").substringBefore("override fun"))
+    }
+
     // found in the game: a toggleable HUD is off until it is switched on
     @Test fun theSplitsHudStartsOn() {
         val src = java.io.File("src/adm/features/impl/dungeon/dungeonwaypoints/DungeonWaypoints.kt").readText()

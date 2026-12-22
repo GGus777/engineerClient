@@ -87,13 +87,14 @@ object Fight {
         doubleArrayOf(0.99, 2.2), doubleArrayOf(0.998, 3.5), doubleArrayOf(1.0, 8.0),
     )
 
-    fun afterPing(what: String, run: () -> Unit) = afterMs(pingMs(), what, run)
+    fun afterPing(what: String, anyTry: Boolean = false, run: () -> Unit) = afterMs(pingMs(), what, anyTry, run)
 
-    // Runs at first server tick at/after ms (0 = at once).
-    fun afterMs(ms: Double, what: String, run: () -> Unit) {
+    // Runs at first server tick at/after ms (0 = at once). Room Editor: a click of an earlier test does nothing in the next one, unless anyTry.
+    fun afterMs(ms: Double, what: String, anyTry: Boolean = false, run: () -> Unit) {
         val p = phase
+        val go = if (anyTry) run else com.engineerclient.roomeditor.RoomEditor.thisTry(run)
         if (ms <= 0.0) run()
-        else timed += Timed(System.nanoTime() + (ms * 1e6).toLong(), what, epoch) { if (phase === p) run() }
+        else timed += Timed(System.nanoTime() + (ms * 1e6).toLong(), what, epoch) { if (phase === p) go() }
     }
 
     // Rotation at HEAD of last handleUseItem, before snap to packet's = last movement packet's rotation; Hypixel aims use_item Jerry-chine with it. Set by UseItemRotSimMixin.

@@ -3,6 +3,7 @@ package com.engineerclient.roomeditor
 import com.adm.AdmMod.mc
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
 import com.adm.features.impl.dungeon.dungeonwaypoints.NextStep
 import com.adm.features.impl.dungeon.dungeonwaypoints.StepWatch
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointRules
@@ -34,6 +35,8 @@ object RouteTimer {
     // the last one that ended, for the page
     var last: Try? = null
         private set
+    // ms on top of the simulated ping, whose jitter adds up to ~230
+    private const val REFUSAL = 400
     private var armed = false
     private var near = false
     private var version = 0L
@@ -46,8 +49,13 @@ object RouteTimer {
         val t = now ?: return
         now = null
         version++
-        if (t.started && !t.run.ended) record(t)
+        if (!t.started || t.run.ended) return
+        t.run.ends(Int.MAX_VALUE)
+        record(t)
     }
+
+    // out of the world, no tick comes any more: written now, not in the next world
+    fun forget() { stop(); last = null }
 
     fun tick() {
         if (!RoomEditor.trying) { if (armed || now != null) stop(); return }
@@ -76,7 +84,9 @@ object RouteTimer {
         }
         for (i in t.run.from until steps.size) t.run.set(i, done[i].takeIf { it != 0L }?.let { ms(t, it) })
         version++
-        if (t.run.ends(ms(t, clock))) finish(t)
+        // your client breaks a block at once, the server may say no a ping later
+        val settle = if (steps.any { it.type == WaypointType.BREAK }) t.key.ping + REFUSAL else 0
+        if (t.run.ends(ms(t, clock), settle)) finish(t)
     }
 
     private fun ms(t: Try, at: Long) = ((at - t.began) / 1_000_000).toInt().coerceAtLeast(0)
@@ -93,7 +103,7 @@ object RouteTimer {
         if (steps.isEmpty()) return
         val from = if (RoomEditor.startStep == null) 0 else way.next(list)?.let { n -> steps.indexOfFirst { it === n } } ?: return
         val key = RouteKey(DungeonWaypoints.editPackId, room, route, plan.variant.key, RoomEditorModule.speed.value.toInt(), RoomEditorModule.ping.value.toInt())
-        now = Try(key, route, steps, RouteRun(steps.size, from), RouteTimes.book.of(key, RouteSeries.signature(steps)))
+        now = Try(key, route, steps, RouteRun(steps.size, from, whole = RoomEditor.startStep == null), RouteTimes.book.of(key, RouteSeries.signature(steps)))
         version++
     }
 
