@@ -42,7 +42,27 @@ class StepSignalsTest {
         val aims = EtherAims()
         aims.add(BlockPos(10, 70, 0), 0)
         assertNull(aims.landed(landing(20), 100))
+        assertTrue(aims.waits(5000))
         assertNull(aims.landed(landing(10), 11_000))
+        assertFalse(aims.waits(11_000))
+    }
+
+    @Test fun pulledBackNextToTheAimedBlockIsNoLanding() {
+        val aims = EtherAims()
+        aims.add(BlockPos(10, 70, 0), 0)
+        assertNull(aims.landed(landing(12), 100))
+        aims.add(null, 200)
+        aims.answered()
+        assertTrue(aims.waits(300), "one that hit nothing from here is waited for too")
+        aims.answered()
+        assertFalse(aims.waits(300))
+    }
+
+    @Test fun aBlockUsedTwiceCountsLaterOnlyWhenItIsNext() {
+        val l = listOf(wp(1, BREAK), wp(5, TP), wp(1, BREAK), wp(1, ETHERWARP))
+        assertFalse(StepSignals.counts(l[2], l[1], l))
+        assertTrue(StepSignals.counts(l[2], l[2], l))
+        assertTrue(StepSignals.counts(l[3], l[1], l), "another type")
     }
 
     @Test fun placesAreReachedByStandingThere() {
@@ -58,10 +78,13 @@ class StepSignalsTest {
         assertNull(arrived(l, 30), "you never went by the crypt")
         assertNull(arrived(l, 30, l[0]))
         assertEquals(30, arrived(l, 30, l[0], l[1]))
-        assertNull(arrived(l, 60, *l.toTypedArray()), "only the first place")
+        assertEquals(60, arrived(l, 60, *l.toTypedArray()), "went by all of them")
+        val near = listOf(spot(10, CRYPT), spot(13, NORMAL), spot(28, TP))
+        assertEquals(28, arrived(near, 28, near[0], near[1]), "the place next to a missed crypt holds nothing up either")
         val close = listOf(spot(10, CRYPT), spot(13, NORMAL))
         assertNull(arrived(close, 13, close[0]), "still at the crypt")
         assertEquals(20, arrived(listOf(spot(1, BAT_KILL), spot(20, ETHERWARP)), 20), "a bat is shot from afar")
+        assertEquals(20, arrived(listOf(Spot(wp(1, SECRET, SecretKind.BAT), BlockPos(1, 70, 0), unit), spot(20, ETHERWARP)), 20), "a bat secret too")
     }
 
     @Test fun aPlaceYouOnlyWentCloseToIsLeftBehind() {
@@ -75,18 +98,49 @@ class StepSignalsTest {
         assertTrue(Blast().gone(at, at, 0), "its own block")
         val slow = Blast()
         assertTrue((0..5).none { slow.gone(at, BlockPos(9, 69 + it % 3, it % 2), it * 200L) }, "one by one")
+        val same = Blast()
+        assertTrue((0..9).none { same.gone(at, BlockPos(9, 69, 0), 5000) }, "one block over and over")
         val boom = Blast()
         assertEquals(listOf(false, false, false, true), (0..3).map { boom.gone(at, BlockPos(9, 69 + it % 3, it / 3), 5000) })
         assertFalse(Blast().let { b -> (0..9).any { b.gone(at, BlockPos(14, 70 + it, 0), 0) } }, "another one next to it")
     }
 
-    @Test fun aLockedChestIsTheLastOneNotOpened() {
+    private val a = BlockPos(1, 70, 0)
+    private val b = BlockPos(2, 70, 0)
+
+    @Test fun aLockedChestIsTheOldestClickNotAnswered() {
         val c = ChestClicks<String>()
-        c.add(BlockPos(1, 70, 0), "locked")
-        c.add(BlockPos(2, 70, 0), "opened")
-        c.opened(BlockPos(2, 70, 0))
-        assertEquals("locked", c.locked())
-        assertNull(c.locked())
+        c.add(a, "locked", 0)
+        c.add(b, "opened", 300)
+        assertEquals(listOf("locked"), c.locked(3000), "its lid comes after")
+        c.opened(b)
+        assertEquals(emptyList(), c.locked(3000))
+    }
+
+    @Test fun clickedAgainALockedChestGivesBackNoOther() {
+        val c = ChestClicks<String>()
+        c.add(b, "b", 0)
+        c.add(b, null, 200)
+        c.add(a, "a", 400)
+        assertEquals(listOf("b"), c.locked(1000))
+        assertEquals(emptyList(), c.locked(1000), "the second click on it")
+        assertEquals(listOf("a"), c.locked(1000))
+    }
+
+    @Test fun bothPacksAreGivenBack() {
+        val c = ChestClicks<String>()
+        c.add(a, "pack 1", 0)
+        c.add(a, "pack 2", 200)
+        assertEquals(listOf("pack 1", "pack 2"), c.locked(1000))
+    }
+
+    @Test fun anOpenChestOrAnOldClickIsNotWaitedFor() {
+        val c = ChestClicks<String>()
+        c.opened(a)
+        c.add(a, "open already", 0)
+        c.add(b, "no answer", 0)
+        c.add(BlockPos(3, 70, 0), "locked", 11_000)
+        assertEquals(listOf("locked"), c.locked(12_000))
     }
 
     @Test fun theClosestSecretOfItsKindWithinReach() {

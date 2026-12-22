@@ -135,9 +135,9 @@ object DungeonWaypoints : Module(
         BossWaypoints
         TemporaryWaypoints
 
-        onReceive<ClientboundPlayerPositionPacket> { SecretWaypoints.onTeleport(this) }
+        onReceive<ClientboundPlayerPositionPacket>(gate = com.adm.events.core.GateState.CLEAR) { SecretWaypoints.onTeleport(this) }
         on<SecretPickupEvent.Interact> { SecretWaypoints.onClick(blockPos) }
-        on<SecretPickupEvent.Item> { SecretWaypoints.onItem(entity.blockPosition()) }
+        on<SecretPickupEvent.Item> { SecretWaypoints.onItem(entity.id, entity.blockPosition()) }
         on<SecretPickupEvent.Bat> { SecretWaypoints.onBat(BlockPos.containing(packet.x, packet.y, packet.z), packet.sound.value() == SoundEvents.BAT_DEATH) }
         on<BlockUpdateEvent>(gate = com.adm.events.core.GateState.CLEAR) {
             SecretWaypoints.onBlock(pos, old, updated)

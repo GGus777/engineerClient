@@ -7,9 +7,11 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.render.Etherwarp
 import com.adm.utils.devMessage
 import com.adm.utils.isEtherwarpItem
+import com.adm.utils.itemId
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.clearbreakdown.RoomTracker
 import com.engineerclient.roomeditor.RoomEditor
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.world.entity.Relative
@@ -28,34 +30,45 @@ object SecretWaypoints {
         if (!DungeonUtils.inClear) return
         val player = mc.player ?: return
         val data = player.mainHandItem.isEtherwarpItem() ?: return
-        val result = Etherwarp.getEtherPos(player.position(), Etherwarp.getEtherwarpDistance(data))
-        val pos = result.pos ?: return
-        if (result.succeeded) aims.add(pos, System.currentTimeMillis())
+        // only a short teleport when standing up
+        if (!player.isShiftKeyDown && player.lastSentInput?.shift() != true && data.itemId != "ETHERWARP_CONDUIT") return
+        val result = Etherwarp.getEtherPos(player.position(), Etherwarp.getEtherwarpDistance(data), etherWarp = true)
+        aims.add(result.pos?.takeIf { result.succeeded }, System.currentTimeMillis())
     }
 
     // what a click on a chest took away
     private class Taken(val room: DungeonRoom, val hit: DungeonWaypoint, val with: List<DungeonWaypoint>)
     private val chests = ChestClicks<Taken>()
 
-    internal fun forget() { aims.clear(); chests.clear(); batAt = 0L }
+    private val items = IntOpenHashSet()
+
+    internal fun forget() { aims.clear(); chests.clear(); items.clear(); batAt = 0L }
 
     // a lagging server's word on something may come once you are in another room
-    private fun roomOf(x: Double, z: Double): DungeonRoom? =
-        RoomTracker.roomAt(x, z)?.takeIf { it.rotation != null && it.clayPos != null } ?: DungeonUtils.currentRoom
+    private fun roomOf(x: Double, z: Double): DungeonRoom? {
+        val at = RoomTracker.roomAt(x, z) ?: return DungeonUtils.currentRoom
+        return at.takeIf { it.rotation != null && it.clayPos != null }
+    }
 
     private fun roomOf(pos: BlockPos) = roomOf(pos.x + 0.5, pos.z + 0.5)
 
     internal fun onTeleport(packet: ClientboundPlayerPositionPacket) {
-        if (Relative.X in packet.relatives || Relative.Z in packet.relatives) return
+        if (Relative.X in packet.relatives || Relative.Y in packet.relatives || Relative.Z in packet.relatives) return
         val to = packet.change.position
         mc.execute { land(to) }
     }
 
     private fun land(to: Vec3) {
         if (!DungeonUtils.inClear || RoomEditor.editing) return
-        val aimed = aims.landed(to, System.currentTimeMillis())
+        // put at the start of a try
+        if (StepWatch.isQuiet()) return
+        val now = System.currentTimeMillis()
+        // pulled back, leapt or a short teleport: no etherwarp
+        if (!aims.waits(now)) return StepWatch.arrive(to)
+        val aimed = aims.landed(to, now)
         // on it whatever was aimed at: the server casts from where it has you
         val hit = warpAt(BlockPos.containing(to.x, to.y - 0.9, to.z)) ?: aimed?.let(::warpAt) ?: return StepWatch.arrive(to)
+        if (aimed == null) aims.answered()
         hit.second.isClicked = true
         hit.first.data?.name?.let { NextStep.reached(it, hit.second) }
         WaypointStore.changed()
@@ -65,25 +78,32 @@ object SecretWaypoints {
         val room = roomOf(pos) ?: return null
         val rel = room.getRelativeCoords(pos)
         val there = WaypointView.active(room).filter { StepSignals.isWarp(it) && it.blockPos == rel }
-        return (there.firstOrNull { !it.isClicked } ?: there.firstOrNull())?.let { room to it }
+        val ways = WaypointView.ways(room)
+        val next = ways.map { (way, list) -> way.next(list) }
+        return (there.firstOrNull { w -> next.any { it === w } }
+            ?: there.firstOrNull { w -> !w.isClicked && ways.all { (_, list) -> StepSignals.counts(w, null, list) } }
+            ?: there.firstOrNull())?.let { room to it }
     }
 
     internal fun onClick(pos: BlockPos) = mc.execute {
         val taken = pickup(pos, SecretKind.CLICKED) { 0 }
-        if (taken != null && mc.level?.getBlockState(pos)?.block is ChestBlock) chests.add(pos.immutable(), taken)
+        // one that took nothing is answered too
+        if (DungeonUtils.inClear && !RoomEditor.editing && mc.level?.getBlockState(pos)?.block is ChestBlock) chests.add(pos.immutable(), taken, System.currentTimeMillis())
     }
 
     // a locked chest still holds its secret
     internal fun onLocked() = mc.execute {
-        val t = chests.locked() ?: return@execute
-        t.hit.isClicked = false
-        for (w in t.with) w.isClicked = false
-        t.room.data?.name?.let { NextStep.refused(it, t.hit) }
-        WaypointStore.changed()
+        val all = chests.locked(System.currentTimeMillis())
+        for (t in all) {
+            t.hit.isClicked = false
+            for (w in t.with) w.isClicked = false
+            t.room.data?.name?.let { NextStep.refused(it, t.hit) }
+        }
+        if (all.isNotEmpty()) WaypointStore.changed()
     }
 
     // found by whoever: the lid opens, an essence or key goes, a lever turns. Says so too if your own click was missed
-    internal fun onLid(pos: BlockPos) = mc.execute { chests.opened(pos); found(pos, SecretKind.CHEST) }
+    internal fun onLid(pos: BlockPos) = mc.execute { chests.opened(pos.immutable()); found(pos, SecretKind.CHEST) }
 
     internal fun onBlock(pos: BlockPos, old: BlockState, updated: BlockState) {
         if (!mc.isSameThread) return
@@ -92,17 +112,20 @@ object SecretWaypoints {
     }
 
     private fun found(pos: BlockPos, vararg kinds: SecretKind) {
-        val me = mc.player?.position() ?: return
-        pickup(pos, kinds.toSet(), passes = Vec3.atCenterOf(pos).distanceTo(me) <= 8) { 0 }
+        pickup(pos, kinds.toSet(), passes = within(pos, 8.0)) { 0 }
     }
 
-    internal fun onItem(pos: BlockPos) = mc.execute { pickup(pos, SecretKind.ITEMS) { if (it.secretKind == null) 3 else 9 } }
+    // further off, a teammate did it: the steps before it aren't behind you
+    private fun within(pos: BlockPos, blocks: Double) = mc.player?.position()?.let { Vec3.atCenterOf(pos).distanceTo(it) <= blocks } == true
+
+    // told twice: picked up, then gone
+    internal fun onItem(id: Int, pos: BlockPos) = mc.execute { if (items.add(id)) pickup(pos, SecretKind.ITEMS) { if (it.secretKind == null) 3 else 9 } }
 
     // one bat may be heard twice, hurt then dead
     internal fun onBat(pos: BlockPos, dead: Boolean) = mc.execute {
         val now = System.currentTimeMillis()
         if (now - batAt > 1000 || batPos.distSqr(pos) > 16) {
-            if (pickup(pos, SecretKind.BATS) { if (dead && it.secretKind != null) StepSignals.BAT_REACH else 5 } != null) { batAt = now; batPos = pos }
+            if (pickup(pos, SecretKind.BATS, passes = within(pos, 12.0)) { if (dead && it.secretKind != null) StepSignals.BAT_REACH else 5 } != null) { batAt = now; batPos = pos }
         }
         if (dead && DungeonUtils.inClear && !RoomEditor.editing) roomOf(pos)?.let { StepWatch.onBatDeath(it, it.getRelativeCoords(pos)) }
     }
@@ -123,6 +146,7 @@ object SecretWaypoints {
     }
 
     fun resetSecrets() {
+        forget()
         WaypointStore.clearClicks()
     }
 }

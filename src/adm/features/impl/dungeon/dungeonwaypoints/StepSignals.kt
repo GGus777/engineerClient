@@ -2,9 +2,12 @@ package com.adm.features.impl.dungeon.dungeonwaypoints
 
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.SecretKind
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import kotlin.math.sqrt
 
 // What tells that a step is done. Nothing here waits for the server within a set time: it can lag for seconds. Pure.
 object StepSignals {
@@ -23,79 +26,108 @@ object StepSignals {
     fun isBlast(w: DungeonWaypoint) = w.type == WaypointType.SUPERBOOM || w.type == WaypointType.CRYPT
 
     fun isAt(s: Spot, feet: Vec3): Boolean =
-        if (isWarp(s.w)) BlockPos.containing(feet).let { it.x == s.pos.x && it.z == s.pos.z } && feet.y - s.pos.y in 0.4..1.6
+        if (isWarp(s.w)) BlockPos.containing(feet).let { it.x == s.pos.x && it.z == s.pos.z } && feet.y - s.pos.y in 0.05..1.6
         else s.box.inflate(1.5, 2.0, 1.5).contains(feet)
 
-    fun distance(s: Spot, feet: Vec3): Double = Vec3.atCenterOf(s.pos).distanceTo(feet)
+    fun distance(s: Spot, feet: Vec3): Double = sqrt(feet.distanceToSqr(s.pos.x + 0.5, s.pos.y + 0.5, s.pos.z + 0.5))
 
-    // The place reached: the next step, or the first place after it once you went by all before it and left them. That way a signal that never came holds nothing up.
+    // a route may use the same block twice: the later one only counts once you are up to it
+    fun counts(w: DungeonWaypoint, next: DungeonWaypoint?, steps: List<DungeonWaypoint>): Boolean =
+        w === next || steps.none { it !== w && it.type == w.type && it.blockPos == w.blockPos }
+
+    // The place reached: the first one you stand at once you went by all before it and left them. That way a signal that never came holds nothing up.
     // spots = the route's steps still to do from the next one on
     fun arrived(spots: List<Spot>, feet: Vec3, seen: (DungeonWaypoint) -> Boolean): Spot? {
-        val i = spots.indexOfFirst { isPlace(it.w) }
-        if (i < 0) return null
-        if (isAt(spots[i], feet) && spots.subList(0, i).all { left(it, feet, seen) }) return spots[i]
-        if (i > 0) return null
-        // the next step is a place you only went close to
-        val j = (1 until spots.size).firstOrNull { isPlace(spots[it].w) } ?: return null
-        return spots[j].takeIf { isAt(it, feet) && spots.subList(0, j).all { s -> left(s, feet, seen) } }
+        for (s in spots) {
+            if (isPlace(s.w) && isAt(s, feet)) return s
+            if (!left(s, feet, seen)) return null
+        }
+        return null
     }
 
     // a bat may be shot from afar
-    private fun left(s: Spot, feet: Vec3, seen: (DungeonWaypoint) -> Boolean) = (s.w.type == WaypointType.BAT_KILL || seen(s.w)) && distance(s, feet) > AWAY
+    private fun left(s: Spot, feet: Vec3, seen: (DungeonWaypoint) -> Boolean) = (s.w.type == WaypointType.BAT_KILL || s.w.isSecret && s.w.secretKind == SecretKind.BAT || seen(s.w)) && distance(s, feet) > AWAY
 }
 
 // Etherwarps on their way. The server answers in order, late when it lags, or never.
 class EtherAims {
-    private class Aim(val pos: BlockPos, val at: Long)
+    private class Aim(val pos: BlockPos?, val at: Long)
     private val aims = ArrayDeque<Aim>()
 
-    fun add(pos: BlockPos, now: Long) {
+    // null = it hits nothing from here, but may from where the server has you
+    fun add(pos: BlockPos?, now: Long) {
         aims.addLast(Aim(pos, now))
         if (aims.size > 16) aims.removeFirst()
     }
 
     // the one a teleport to there answers; those before it won't be answered any more
     fun landed(to: Vec3, now: Long): BlockPos? {
-        while (aims.isNotEmpty() && now - aims.first().at > WAIT_MS) aims.removeFirst()
-        val hit = aims.filter { it.distSqr(to) <= 9.0 }.minByOrNull { it.distSqr(to) } ?: return null
+        if (!waits(now)) return null
+        val hit = aims.filter { it.distSqr(to) <= 2.25 }.minByOrNull { it.distSqr(to) } ?: return null
         while (aims.removeFirst() !== hit) Unit
         return hit.pos
     }
 
+    // any not answered yet
+    fun waits(now: Long): Boolean {
+        while (aims.isNotEmpty() && now - aims.first().at > WAIT_MS) aims.removeFirst()
+        return aims.isNotEmpty()
+    }
+
+    fun answered() { aims.removeFirstOrNull() }
+
     // where it puts you on that block
-    private fun Aim.distSqr(to: Vec3) = to.distanceToSqr(pos.x + 0.5, pos.y + 1.05, pos.z + 0.5)
+    private fun Aim.distSqr(to: Vec3) = pos?.let { to.distanceToSqr(it.x + 0.5, it.y + 1.05, it.z + 0.5) } ?: Double.MAX_VALUE
 
     fun clear() = aims.clear()
 
     private companion object { const val WAIT_MS = 10_000L }
 }
 
-// Clicked chests the server has said nothing on yet, however long that takes
+// Clicks on chests the server has said nothing on yet. It answers them in order. what = null: the click took nothing
 class ChestClicks<T> {
-    private class Click<T>(val pos: BlockPos, val what: T)
+    private class Click<T>(val pos: BlockPos, var what: T?, val at: Long)
     private val open = ArrayDeque<Click<T>>()
+    // says nothing more when clicked again
+    private val lids = HashSet<BlockPos>()
 
-    fun add(pos: BlockPos, what: T) {
-        opened(pos)
-        open.addLast(Click(pos, what))
-        if (open.size > 8) open.removeFirst()
+    fun add(pos: BlockPos, what: T?, now: Long) {
+        if (pos in lids) return
+        // both hands click at once
+        val twin = open.lastOrNull()?.takeIf { it.pos == pos && now - it.at < 40 && (what == null || it.what == null) }
+        if (twin != null) { if (what != null) twin.what = what; return }
+        open.addLast(Click(pos, what, now))
+        if (open.size > 32) open.removeFirst()
     }
 
-    fun opened(pos: BlockPos) { open.removeAll { it.pos == pos } }
-    // "That chest is locked!" doesn't say which
-    fun locked(): T? = open.removeLastOrNull()?.what
-    fun clear() = open.clear()
+    fun opened(pos: BlockPos) { lids += pos; open.removeAll { it.pos == pos } }
+
+    // "That chest is locked!" doesn't say which: the oldest click. All that clicks on that chest took
+    fun locked(now: Long): List<T> {
+        while (open.isNotEmpty() && now - open.first().at > WAIT_MS) open.removeFirst()
+        val first = open.removeFirstOrNull() ?: return emptyList()
+        val out = ArrayList<T>()
+        first.what?.let { out += it }
+        for (c in open) if (c.pos == first.pos) { c.what?.let { out += it }; c.what = null }
+        return out
+    }
+
+    fun clear() { open.clear(); lids.clear() }
+
+    private companion object { const val WAIT_MS = 10_000L }
 }
 
 // Blocks going at once around a crypt or superboom step: an explosion, not the Dungeonbreaker
 class Blast {
     private var at = 0L
-    private var n = 0
+    private val gone = LongOpenHashSet()
 
     fun gone(pos: BlockPos, block: BlockPos, now: Long): Boolean {
         if (block == pos) return true
         if (maxOf(Math.abs(block.x - pos.x), Math.abs(block.y - pos.y), Math.abs(block.z - pos.z)) > 2) return false
-        if (now - at > 100) { at = now; n = 0 }
-        return ++n >= 4
+        // the Dungeonbreaker takes one a tick
+        if (now - at > 50) { at = now; gone.clear() }
+        gone.add(block.asLong())
+        return gone.size >= 4
     }
 }
