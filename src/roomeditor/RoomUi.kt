@@ -150,8 +150,10 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
 
     protected fun data(design: RoomDesign): RoomData? = design.baseCores.firstNotNullOfOrNull { RoomData.getRoomData(it) }
 
+    protected fun secrets(design: RoomDesign): Int = data(design)?.maxSecrets ?: design.secrets.size
+
     protected fun about(design: RoomDesign): String {
-        val n = data(design)?.maxSecrets ?: design.secrets.size
+        val n = secrets(design)
         return "${design.shape} · $n secret${if (n == 1) "" else "s"}"
     }
 

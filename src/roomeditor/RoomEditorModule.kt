@@ -4,6 +4,7 @@ import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.KeybindSetting
 import com.adm.clickgui.settings.impl.NumberSetting
 import com.adm.clickgui.settings.impl.SelectorSetting
+import com.adm.clickgui.settings.impl.StringSetting
 import com.adm.features.Category
 import com.adm.features.Module
 import com.engineerclient.render.PackDisabler
@@ -33,5 +34,7 @@ object RoomEditorModule : Module(
     val ping = +NumberSetting("Simulated Ping", 0, 0..300, 10, unit = "ms", desc = "Delays the answer to your items by this much, like playing on Hypixel with that ping.")
     val mobs = +BooleanSetting("Mobs", false, desc = "The room's usual mobs, standing still where one real run had them.")
     val allDoors = +BooleanSetting("All Doors", true, desc = "Opens every door of the room, not only the one you come in by.")
+    // RoomListView: how the list of rooms was left
+    val listView = +StringSetting("Room List View", "", length = 256, desc = "", placeholder = "").hide()
     val vanillaItems = +PackDisabler.simSetting("Room Editor")
 }
