@@ -97,7 +97,7 @@ object EventDispatcher {
                 val player = mc.player ?: return@execute
                 if (pid != player.id) return@execute
                 val itemEntity = mc.level?.getEntity(iid) as? ItemEntity ?: return@execute
-                if (itemEntity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && itemEntity.distanceTo(player) <= 6 &&
+                if (itemEntity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && itemEntity.distanceTo(player) <= 32 && // yours by id: a lagging server says it once you are far on
                     PostGuard.wants<SecretPickupEvent.Item>()) SecretPickupEvent.Item(itemEntity).postAndCatch()
             }
         }

@@ -1,0 +1,136 @@
+package com.adm.features.impl.dungeon.dungeonwaypoints
+
+import com.adm.AdmMod.mc
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
+import com.adm.features.impl.dungeon.dungeonwaypoints.StepSignals.Spot
+import com.adm.features.impl.dungeon.map.tile.DungeonRoom
+import com.adm.features.impl.dungeon.map.tile.MapCheckmark
+import com.adm.utils.skyblock.dungeon.DungeonUtils
+import com.engineerclient.EngineerClient
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.Vec3
+import java.util.IdentityHashMap
+
+// Highlight Next Step: follows you along the routes of the room you are in. Only reads what the client has. Client thread.
+internal object StepWatch {
+    // left = the steps still to do, from the next one on
+    private class Watch(val way: RouteProgress, val left: List<Spot>, val undone: List<Spot>)
+
+    private var room: DungeonRoom? = null
+    private var source: List<List<DungeonWaypoint>>? = null
+    private var revision = -1
+    private var watches: List<Watch> = emptyList()
+    private val blasts = IdentityHashMap<DungeonWaypoint, Blast>()
+    private var green = false
+
+    private var quietUntil = 0L
+    private var heldAt: Vec3? = null
+
+    fun clear() { room = null; source = null; watches = emptyList(); blasts.clear(); heldAt = null }
+
+    // the start of a try: you are about to be put at the door
+    fun quiet() { quietUntil = System.currentTimeMillis() + 1000; heldAt = null }
+    // gone back by hand: the step you stand on doesn't count until you leave
+    fun hold() { heldAt = mc.player?.position() }
+
+    private fun held(feet: Vec3): Boolean {
+        if (System.currentTimeMillis() < quietUntil) return true
+        val at = heldAt ?: return false
+        if (at.distanceTo(feet) <= 3.0) return true
+        heldAt = null
+        return false
+    }
+
+    private fun look(): Boolean {
+        val now = if (DungeonWaypoints.enabled && DungeonUtils.inClear && WaypointView.highlights()) DungeonUtils.currentRoom else null
+        if (now == null) { if (room != null) clear(); return false }
+        val lists = WaypointView.source(now)
+        val rev = WaypointStore.revision
+        if (now === room && lists === source && rev == revision) return true
+        if (now !== room) { blasts.clear(); green = false }
+        room = now; source = lists; revision = rev
+        watches = WaypointView.ways(now).mapNotNull { (way, list) ->
+            val undone = way.undone(list).map { Spot(it, now.getRealCoords(it.blockPos), now.getRealAABB(it.aabb).move(now.getRealCoords(it.blockPos))) }
+            val next = way.next(list) ?: return@mapNotNull null
+            Watch(way, undone.dropWhile { it.w !== next }, undone)
+        }
+        return true
+    }
+
+    fun tick() {
+        if (!look()) return
+        val feet = mc.player?.position() ?: return
+        val here = room ?: return
+        for (watch in watches) for (s in watch.left) if (StepSignals.distance(s, feet) <= StepSignals.SEEN) watch.way.seen += s.w
+        if (!held(feet)) {
+            arrive(feet)
+            blockGone(feet)
+        }
+        // every secret is found, whatever we missed
+        if (here.checkmark == MapCheckmark.GREEN && !green) {
+            green = true
+            for (w in WaypointView.active(here)) if (w.isSecret && !w.isClicked) { w.isClicked = true; done(here, w, false, "green") }
+        }
+    }
+
+    // where you are, or where the server just put you
+    fun arrive(feet: Vec3) {
+        if (!look() || held(feet)) return
+        val here = room ?: return
+        for (watch in watches) {
+            val s = StepSignals.arrived(watch.left, feet) { it in watch.way.seen } ?: continue
+            if (StepSignals.isWarp(s.w)) s.w.isClicked = true
+            done(here, s.w, true, "place")
+        }
+    }
+
+    // the next step's block may have gone before it was next, or before its chunk came
+    private fun blockGone(feet: Vec3) {
+        val level = mc.level ?: return
+        val here = room ?: return
+        for (watch in watches) {
+            val s = watch.left.firstOrNull() ?: continue
+            if (StepSignals.isBlock(s.w) && level.isLoaded(s.pos) && level.getBlockState(s.pos).isAir) done(here, s.w, near(s, feet), "gone")
+        }
+    }
+
+    fun onBlock(pos: BlockPos, old: BlockState, updated: BlockState) {
+        if (watches.isEmpty() || old.isAir || !updated.isAir || !mc.isSameThread) return
+        if (!look()) return
+        val feet = mc.player?.position() ?: return
+        val here = room ?: return
+        if (held(feet)) return
+        for (watch in watches) for (s in watch.undone) {
+            val gone = when {
+                s.w.type == WaypointType.BREAK -> pos == s.pos
+                StepSignals.isBlast(s.w) -> blasts.getOrPut(s.w) { Blast() }.gone(s.pos, pos, System.currentTimeMillis())
+                else -> false
+            }
+            if (gone) done(here, s.w, near(s, feet), "block")
+        }
+    }
+
+    // room = where it died
+    fun onBatDeath(room: DungeonRoom, rel: BlockPos) {
+        if (!DungeonWaypoints.enabled || !WaypointView.highlights()) return
+        val feet = mc.player?.position() ?: return
+        for ((way, list) in WaypointView.ways(room)) {
+            val bats = way.undone(list).filter { it.type == WaypointType.BAT_KILL && it.blockPos.distSqr(rel) <= StepSignals.BAT_REACH }
+            val next = way.next(list)
+            val w = bats.firstOrNull { it === next } ?: bats.minByOrNull { it.blockPos.distSqr(rel) } ?: continue
+            done(room, w, Vec3.atCenterOf(room.getRealCoords(w.blockPos)).distanceTo(feet) <= 12, "bat")
+        }
+    }
+
+    // a teammate may have done it: then only this step is done, not those before it
+    private fun near(s: Spot, feet: Vec3) = StepSignals.distance(s, feet) <= 8
+
+    private fun done(room: DungeonRoom, w: DungeonWaypoint, passes: Boolean, by: String) {
+        val name = room.data?.name ?: return
+        NextStep.reached(name, w, passes)
+        WaypointStore.changed()
+        EngineerClient.logger.info("[WAYPOINTS][STEP] room=$name type=${w.type} order=${w.order} by=$by passes=$passes")
+    }
+}

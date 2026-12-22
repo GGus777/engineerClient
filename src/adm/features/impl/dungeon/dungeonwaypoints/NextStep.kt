@@ -9,11 +9,19 @@ import java.util.IdentityHashMap
 object NextStep {
     enum class Look { FADED, PLAIN, NEXT }
 
-    // by room: secrets really taken and etherwarps really landed. What only went away with a secret isn't here: it says nothing about where you are
-    private val hits = HashMap<String, ArrayList<DungeonWaypoint>>()
+    // passes = you were there: the steps before it are behind you
+    class Hit(val w: DungeonWaypoint, val passes: Boolean = true) {
+        // the server refused it after all
+        var refused = false
+    }
+
+    // by room: steps really done. What only went away with a secret isn't here: it says nothing about where you are
+    private val hits = HashMap<String, ArrayList<Hit>>()
     private val ways = HashMap<Pair<String, String>, RouteProgress>()
 
-    fun reached(room: String, w: DungeonWaypoint) { hits.getOrPut(room) { ArrayList() } += w }
+    fun reached(room: String, w: DungeonWaypoint, passes: Boolean = true) { hits.getOrPut(room) { ArrayList() } += Hit(w, passes) }
+
+    fun refused(room: String, w: DungeonWaypoint) { hits[room]?.lastOrNull { it.w === w }?.refused = true }
 
     fun way(room: String, pack: String, route: String?): RouteProgress {
         val old = ways[room to pack]
@@ -49,8 +57,10 @@ object NextStep {
 }
 
 // One pack's route in one room. list = what the pack shows there. The hits before [seen] were made on another route.
-class RouteProgress(val route: String?, private val hits: List<DungeonWaypoint>, private var seen: Int = 0) {
-    private val from = seen
+class RouteProgress(val route: String?, private val hits: List<NextStep.Hit>, private var read: Int = 0) {
+    private val from = read
+    // steps you went close to
+    val seen: MutableSet<DungeonWaypoint> = Collections.newSetFromMap(IdentityHashMap())
     // by hand: counted as passed, and gone back to
     private val passed = Collections.newSetFromMap(IdentityHashMap<DungeonWaypoint, Boolean>())
     private val back = Collections.newSetFromMap(IdentityHashMap<DungeonWaypoint, Boolean>())
@@ -58,9 +68,20 @@ class RouteProgress(val route: String?, private val hits: List<DungeonWaypoint>,
     fun next(list: List<DungeonWaypoint>): DungeonWaypoint? {
         val steps = NextStep.steps(list)
         sync(list, steps)
-        val last = steps.indexOfLast { isHit(steps, it) }
-        return steps.filterIndexed { i, w -> !isDone(steps, w, i < last) }.firstOrNull()
+        val last = last(steps)
+        val undone = steps.filterIndexed { i, w -> !isDone(steps, w, i < last) }
+        // a secret left behind, or whose pickup never showed, holds nothing up: it comes again after the last step
+        return undone.firstOrNull { it in back } ?: undone.firstOrNull { w -> steps.indexOfFirst { it === w } > last } ?: undone.firstOrNull()
     }
+
+    fun undone(list: List<DungeonWaypoint>): List<DungeonWaypoint> {
+        val steps = NextStep.steps(list)
+        sync(list, steps)
+        val last = last(steps)
+        return steps.filterIndexed { i, w -> !isDone(steps, w, i < last) }
+    }
+
+    private fun last(steps: List<DungeonWaypoint>) = steps.indexOfLast { w -> (from until hits.size).any { hits[it].passes && !hits[it].refused && same(steps, w, hits[it].w) } }
 
     // hidden as clicked, unless you went back to it
     fun gone(w: DungeonWaypoint): Boolean = w.isClicked && w !in back
@@ -88,7 +109,7 @@ class RouteProgress(val route: String?, private val hits: List<DungeonWaypoint>,
         else -> w.isClicked || isHit(steps, w) || before && !w.isSecret
     }
 
-    private fun isHit(steps: List<DungeonWaypoint>, w: DungeonWaypoint) = (from until hits.size).any { same(steps, w, hits[it]) }
+    private fun isHit(steps: List<DungeonWaypoint>, w: DungeonWaypoint) = (from until hits.size).any { !hits[it].refused && same(steps, w, hits[it].w) }
 
     // only one waypoint is marked where several packs have the same one
     private fun same(steps: List<DungeonWaypoint>, w: DungeonWaypoint, hit: DungeonWaypoint) =
@@ -96,10 +117,12 @@ class RouteProgress(val route: String?, private val hits: List<DungeonWaypoint>,
 
     // a step reached since then ends the going back, up to it
     private fun sync(list: List<DungeonWaypoint>, steps: List<DungeonWaypoint>) {
-        while (seen < hits.size) {
-            val hit = hits[seen++]
+        while (read < hits.size) {
+            val done = hits[read++]
+            val hit = done.w
             if (back.isEmpty()) continue
-            for (i in 0..steps.indexOfFirst { same(steps, it, hit) }) back.remove(steps[i])
+            val at = steps.indexOfFirst { same(steps, it, hit) }
+            for (i in (if (done.passes) 0 else at.coerceAtLeast(0))..at) back.remove(steps[i])
             for (w in WaypointRules.linked(list, hit)) back.remove(w)
         }
     }

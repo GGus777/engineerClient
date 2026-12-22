@@ -6,6 +6,7 @@ import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
 import com.adm.features.impl.dungeon.dungeonwaypoints.RouteRules
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointEditor
+import com.adm.features.impl.dungeon.dungeonwaypoints.StepWatch
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointStore
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
@@ -231,7 +232,7 @@ object RoomEditor {
         if (!here) return
         testing = !testing
         moving = null
-        if (testing) WaypointStore.clearClicks()
+        if (testing) { WaypointStore.clearClicks(); StepWatch.quiet() }
         val start = testing
         SimServer.run("room editor mode") {
             val p = SimServer.player ?: return@run

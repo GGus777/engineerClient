@@ -25,11 +25,11 @@ class NextStepTest {
     // x = place in the list from 1
     private fun route(vararg types: WaypointType, name: String = "A") = ArrayList<DungeonWaypoint>().also { l -> types.forEachIndexed { i, t -> RouteRules.add(l, wp(i + 1, t), name) } }
 
-    private val hits = ArrayList<DungeonWaypoint>()
+    private val hits = ArrayList<NextStep.Hit>()
     private val way = RouteProgress("A", hits)
 
     // as SecretWaypoints does
-    private fun reach(list: List<DungeonWaypoint>, w: DungeonWaypoint, into: (DungeonWaypoint) -> Unit = { hits += it }) {
+    private fun reach(list: List<DungeonWaypoint>, w: DungeonWaypoint, into: (DungeonWaypoint) -> Unit = { hits += NextStep.Hit(it) }) {
         w.isClicked = true
         if (w.isSecret) for (l in WaypointRules.linked(list, w)) l.isClicked = true
         into(w)
@@ -62,13 +62,36 @@ class NextStepTest {
         assertEquals(listOf(5), l.filter { it.isClicked }.map { it.blockPos.x }, "passed is not clicked")
     }
 
-    @Test fun aSecretLeftBehindStaysNextAndInSight() {
+    @Test fun aSecretLeftBehindStaysInSightAndComesLast() {
         val l = route(CRYPT, SECRET, TP, ETHERWARP, SECRET, CRYPT)
         reach(l, l[3])
-        assertEquals(2, next(l))
-        assertEquals(listOf(Look.FADED, Look.NEXT, Look.FADED, Look.FADED, Look.PLAIN, Look.FADED), looks(l))
-        reach(l, l[1])
         assertEquals(5, next(l))
+        assertEquals(listOf(Look.FADED, Look.PLAIN, Look.FADED, Look.FADED, Look.NEXT, Look.FADED), looks(l))
+        reach(l, l[4])
+        reach(l, l[5])
+        assertEquals(2, next(l))
+        reach(l, l[1])
+        assertNull(way.next(l))
+    }
+
+    @Test fun aRefusedChestIsToTakeAgain() {
+        val l = route(CRYPT, SECRET, TP)
+        reach(l, l[1])
+        assertEquals(3, next(l))
+        l[1].isClicked = false
+        hits.last().refused = true
+        assertEquals(1, next(l))
+        reach(l, l[1])
+        assertEquals(3, next(l))
+    }
+
+    @Test fun whatATeammateDidPassesNothing() {
+        val l = route(ETHERWARP, CRYPT, SUPERBOOM, TP)
+        hits += NextStep.Hit(l[2], passes = false)
+        assertEquals(1, next(l))
+        reach(l, l[0])
+        assertEquals(2, next(l))
+        assertEquals(listOf(2, 4), way.undone(l).map { it.blockPos.x })
     }
 
     @Test fun noSecretToTakeEverFades() {

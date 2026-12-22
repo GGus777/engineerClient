@@ -108,7 +108,7 @@ internal object WaypointView {
         return shown
     }
 
-    private fun highlights() = !DungeonWaypoints.editing && when (DungeonWaypoints.highlightNext) {
+    fun highlights() = !DungeonWaypoints.editing && when (DungeonWaypoints.highlightNext) {
         DungeonWaypoints.HighlightNextStep.OFF -> false
         DungeonWaypoints.HighlightNextStep.ROOM_EDITOR -> RoomEditor.here
         DungeonWaypoints.HighlightNextStep.EVERYWHERE -> true
@@ -120,16 +120,26 @@ internal object WaypointView {
     // the edit pack's, numbered as shown; null = no more, or not highlighted
     fun nextStep(room: DungeonRoom): DungeonWaypoint? { visible(room); return ownNext }
 
-    // by hand, on the edit pack's route
+    fun source(room: DungeonRoom) = RouteView.shown(room)
+
+    // each pack's route with what it shows
+    fun ways(room: DungeonRoom): List<Pair<RouteProgress, List<DungeonWaypoint>>> {
+        val source = RouteView.shown(room)
+        return (if (hidesLong()) WaypointRules.withoutLong(source) else source).mapIndexed { i, list -> way(room, i, source) to list }
+    }
+
+    // by hand, on the edit pack's route. Room Editor only: in a run the steps follow you
     fun step(forward: Boolean) {
-        if (!DungeonWaypoints.enabled || !DungeonUtils.inClear || mc.gui.screen() != null || !highlights()) return
+        if (!RoomEditor.here || !DungeonWaypoints.enabled || !DungeonUtils.inClear || mc.gui.screen() != null || !highlights()) return
         val room = DungeonUtils.currentRoom ?: return
         val source = RouteView.shown(room)
         val i = RouteView.packs.indexOf(DungeonWaypoints.editPackId)
         if (i < 0) return
         val list = (if (hidesLong()) WaypointRules.withoutLong(source) else source)[i]
         val way = way(room, i, source)
-        if (if (forward) way.forward(list) else way.back(list)) WaypointStore.changed()
+        if (!(if (forward) way.forward(list) else way.back(list))) return
+        if (!forward) StepWatch.hold()
+        WaypointStore.changed()
     }
 
     // where you stand for a landing or walk point, else the middle of its box

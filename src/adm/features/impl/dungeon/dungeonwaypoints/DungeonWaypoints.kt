@@ -23,7 +23,10 @@ import com.adm.utils.modMessage
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.roomeditor.CustomType
 import net.minecraft.core.BlockPos
+import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.world.level.block.ChestBlock
 import net.minecraft.world.phys.AABB
 
 object DungeonWaypoints : Module(
@@ -47,10 +50,10 @@ object DungeonWaypoints : Module(
     var routeLines by SelectorSetting("Route Lines", RouteLines.ROOM_EDITOR, desc = "Joins a route's steps in order: a full line where you warp or teleport to the next step, a dashed one where you go on foot.")
 
     enum class HighlightNextStep { OFF, ROOM_EDITOR, EVERYWHERE }
-    val highlightNext by SelectorSetting("Highlight Next Step", HighlightNextStep.ROOM_EDITOR, desc = "Makes the next step of the route stand out and fades the others. Secrets you haven't taken never fade. Room Editor: while you try a route. Off while editing.")
+    val highlightNext by SelectorSetting("Highlight Next Step", HighlightNextStep.ROOM_EDITOR, desc = "Makes the next step of the route stand out and fades the others. Follows you by what you take, break, blow up and where you stand, also when the server lags. Secrets you haven't taken never fade. Room Editor: while you try a route. Off while editing.")
     val laterOpacity by NumberSetting("Later Steps Opacity", 35, 10..100, 1, desc = "How visible the other steps of the route stay.", unit = "%").withDependency { highlightNext != HighlightNextStep.OFF }
-    private val nextStepKey = +KeybindSetting("Next Step", InputConstants.UNKNOWN, "Highlight Next Step: counts the current step as passed. A secret stays in sight until you take it.").onPress { WaypointView.step(true) }
-    private val previousStepKey = +KeybindSetting("Previous Step", InputConstants.UNKNOWN, "Highlight Next Step: goes back one step.").onPress { WaypointView.step(false) }
+    private val nextStepKey = +KeybindSetting("Next Step", InputConstants.UNKNOWN, "While you try a route in the Room Editor: counts the current step as passed. A secret stays in sight until you take it.").onPress { WaypointView.step(true) }
+    private val previousStepKey = +KeybindSetting("Previous Step", InputConstants.UNKNOWN, "While you try a route in the Room Editor: goes back one step.").onPress { WaypointView.step(false) }
 
     val roomPhotos by BooleanSetting("Room Photos", true, desc = "Takes the Room Editor's photo of a room, without the hand and HUD, the first time you stand in it with a clear view. Kept in config/adm/room-photos.")
 
@@ -123,18 +126,25 @@ object DungeonWaypoints : Module(
         TemporaryWaypoints
 
         onReceive<ClientboundPlayerPositionPacket> { SecretWaypoints.onTeleport(this) }
-        on<SecretPickupEvent.Interact> { SecretWaypoints.onPickup(blockPos, 0, SecretKind.CLICKED) }
-        on<SecretPickupEvent.Item> { SecretWaypoints.onPickup(entity.blockPosition(), 3, SecretKind.ITEMS) }
-        on<SecretPickupEvent.Bat> { SecretWaypoints.onPickup(BlockPos.containing(packet.x, packet.y, packet.z), 5, SecretKind.BATS) }
+        on<SecretPickupEvent.Interact> { SecretWaypoints.onClick(blockPos) }
+        on<SecretPickupEvent.Item> { SecretWaypoints.onItem(entity.blockPosition()) }
+        on<SecretPickupEvent.Bat> { SecretWaypoints.onBat(BlockPos.containing(packet.x, packet.y, packet.z), packet.sound.value() == SoundEvents.BAT_DEATH) }
+        on<BlockUpdateEvent>(gate = com.adm.events.core.GateState.CLEAR) {
+            SecretWaypoints.onBlock(pos, old, updated)
+            StepWatch.onBlock(pos, old, updated)
+        }
+        onReceive<ClientboundBlockEventPacket>(gate = com.adm.events.core.GateState.CLEAR) { if (block is ChestBlock && b0 == 1 && b1 > 0) SecretWaypoints.onLid(pos) }
+        on<MessageEvent.Chat>(chat = com.adm.events.core.ChatKeys.exact("That chest is locked!")) { if (message == "That chest is locked!") SecretWaypoints.onLocked() }
 
         on<LevelEvent.Load> {
             if (!WaypointStore.loaded) WaypointStore.reloadIfChanged()
             WaypointStore.clearClicks()
-            SecretWaypoints.forgetEtherwarp()
+            SecretWaypoints.forget()
+            StepWatch.clear()
             RouteView.clear()
         }
         on<RoomEnterEvent> { RouteView.onEnter(room) }
-        on<TickEvent.End> { RoomPhotos.tick() }
+        on<TickEvent.End> { RoomPhotos.tick(); StepWatch.tick() }
 
         on<LocationChangeEvent> { if (DungeonUtils.inDungeons) WaypointStore.reloadIfChanged() }
 

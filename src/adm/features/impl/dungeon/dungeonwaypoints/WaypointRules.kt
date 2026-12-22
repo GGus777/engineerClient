@@ -4,6 +4,7 @@ import com.adm.clickgui.settings.impl.label
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.SecretKind
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.WaypointType
+import net.minecraft.core.BlockPos
 import java.util.IdentityHashMap
 
 // What a waypoint's type, link and place in its route mean on screen. A list is one pack's; links go by position, over all packs. Pure.
@@ -97,6 +98,10 @@ object WaypointRules {
             if (w.type == WaypointType.WALK && path.drop(i + 1).firstOrNull { it.type != WaypointType.WALK }?.let { it in gone } == true) gone[w] = true
         return packs.map { l -> l.filter { it !in gone } }
     }
+
+    // the closest secret of those kinds not taken yet; reach = squared block dist, 0 = exact block
+    fun nearest(list: List<DungeonWaypoint>, kinds: Set<SecretKind>, at: BlockPos, reach: (DungeonWaypoint) -> Int): DungeonWaypoint? =
+        list.filter { takes(it, kinds) && !it.isClicked && it.blockPos.distSqr(at) <= reach(it) }.minByOrNull { it.blockPos.distSqr(at) }
 
     // null kind = any secret, as before kinds
     fun takes(w: DungeonWaypoint, kinds: Set<SecretKind>): Boolean = w.isSecret && (w.secretKind == null || w.secretKind in kinds)
