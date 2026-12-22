@@ -23,6 +23,12 @@ object RouteRules {
 
     fun shows(w: DungeonWaypoint, route: String?): Boolean = w.route == null || w.route == route
 
+    // the steps of every route but this one
+    fun others(list: List<DungeonWaypoint>, route: String?): List<DungeonWaypoint> = list.filter { it.route != null && it.route != route }
+
+    // the route after this one, round the end; null = there is no other
+    fun after(names: List<String>, route: String?): String? = names.getOrNull((names.indexOf(route) + 1) % names.size.coerceAtLeast(1))?.takeIf { it != route }
+
     // route null = back to the fallback route
     fun assign(list: MutableList<DungeonWaypoint>, variant: String, route: String?) = list.replaceAll { w ->
         if (w.route == null) return@replaceAll w

@@ -159,6 +159,49 @@ class RouteToolsTest {
         assertEquals(l[0], Gson().fromJson(Gson().toJson(l[0]), RoomMark::class.java))
     }
 
+    @Test fun aStepMarkedInATestStaysApartFromTheRoomsMark() {
+        val l = ArrayList<RoomMark>()
+        val step = RoomMark("Atlas", "0,0,N", "A", "step 3 Crypt", listOf(1, 70, 2))
+        assertTrue(RoomMarks.toggleStep(l, step))
+        assertTrue(RoomMarks.toggleStep(l, step.copy(at = listOf(4, 70, 2))))
+        assertTrue(RoomMarks.toggle(l, RoomMark("Atlas", "0,0,N", "A")), "noting the room in a run takes no step's note off")
+        assertEquals(3, l.size)
+        assertFalse(RoomMarks.toggleStep(l, step.copy(variant = "0,0,S")), "from another door it is the same step")
+        assertEquals(BlockPos(4, 70, 2), l[0].pos)
+        assertEquals(step, Gson().fromJson(Gson().toJson(step), RoomMark::class.java))
+        assertNull(RoomMark("Atlas").pos)
+    }
+
+    @Test fun aPastedWaypointKeepsItsLookAndLeavesItsRoute() {
+        val block = AABB(BlockPos.ZERO)
+        val old = AABB(0.0, 0.0, 0.0, 1.0, 0.5, 1.0)
+        val w = DungeonWaypoint(BlockPos(1, 70, 1), Colors.MINECRAFT_RED, true, true, old, "text", WaypointType.SECRET, isClicked = true, route = "A", order = 3,
+            entries = listOf("0,0,N"), fallback = true, secretKind = SecretKind.CHEST, link = BlockPos.ZERO)
+        val on = RoomClip(w, fitted = true, numbered = true).on(BlockPos(5, 71, 5), block, null)
+        assertEquals(listOf(w.title, w.type, w.filled, w.depth, w.color.rgba, w.secretKind), listOf(on.title, on.type, on.filled, on.depth, on.color.rgba, on.secretKind))
+        assertEquals(listOf<Any?>(null, null, null, null, null, false), listOf(on.route, on.order, on.entries, on.fallback, on.link, on.isClicked))
+        assertEquals(block, on.aabb)
+        assertEquals(old, RoomClip(w, fitted = false, numbered = true).on(BlockPos.ZERO, block, null).aabb, "a box set by hand stays")
+        val l = arrayListOf<DungeonWaypoint>()
+        RouteRules.add(l, w.copy(route = null, order = null), "A"); RouteRules.add(l, on, "B")
+        assertEquals("B" to 1, l[1].let { it.route to it.order })
+        assertEquals(listOf(l[1]), RouteRules.others(l, "A"))
+        assertEquals(l, RouteRules.others(l, null))
+    }
+
+    @Test fun nextRouteGoesRoundAndTheBannerNamesIt() {
+        val names = listOf("Main", "B", "C")
+        assertEquals("B", RouteRules.after(names, "Main")); assertEquals("Main", RouteRules.after(names, "C")); assertEquals("Main", RouteRules.after(names, null))
+        assertNull(RouteRules.after(listOf("Main"), "Main")); assertNull(RouteRules.after(emptyList(), null))
+        assertTrue(RoomBar.routeOf("B", names).endsWith("2/3")); assertFalse("/" in RoomBar.routeOf("Main", listOf("Main")))
+        assertNull(RoomBar.warning("B", "B")); assertTrue("C" in RoomBar.warning("B", "C")!!); assertTrue("no route" in RoomBar.warning("B", null)!!)
+    }
+
+    @Test fun handToolsAreKnownByTheirItem() {
+        for (t in RoomTool.entries) assertEquals(t, RoomTool.of(t.id))
+        assertNull(RoomTool.of("DUNGEONBREAKER")); assertNull(RoomTool.of(null))
+    }
+
     // the third argument says whether it can be switched off, not whether it starts on
     @Test fun theRouteHudIsOffUntilSwitchedOn() {
         val src = File("src/adm/features/impl/dungeon/dungeonwaypoints/DungeonWaypoints.kt").readText()

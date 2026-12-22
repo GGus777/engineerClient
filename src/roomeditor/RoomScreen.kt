@@ -4,6 +4,7 @@ import com.adm.AdmMod.mc
 import com.adm.features.ModuleManager
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.dungeonwaypoints.RouteRules
+import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointRules
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointStore
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.SecretWaypoints
@@ -65,35 +66,52 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         val rx = x + LEFT_W + 12
         val rw = winX + winW - 14 - rx
         if (WaypointStore.editable(room) == null) return g.centeredText(font, "Loading waypoints...", rx + rw / 2, height / 2, GREY)
-        scrolled(g, rx, winY + 10, rw, winH - 20) { top -> doors(g, pack, rx, routes(g, pack, rx, marks(g, pack, rx, top, rw), rw) + 10, rw) }
+        scrolled(g, rx, winY + 10, rw, winH - 20) { top ->
+            if (testing) test(g, rx, top, rw) else doors(g, pack, rx, marks(g, pack, rx, routes(g, pack, rx, top, rw) + 8, rw) + 2, rw)
+        }
     }
 
+    // what you do in the room now, or how it opens
     private fun left(g: GuiGraphicsExtractor, x: Int) {
         val half = (LEFT_W - 4) / 2
+        val x2 = x + half + 4
         var y = winY + winH - 10 - BUTTON_H
+        fun up() { y -= BUTTON_H + 4 }
         button(g, "All Rooms", x, y, half) { mc.gui.setScreen(previous as? RoomListScreen ?: RoomListScreen(previous)) }
-        if (RoomEditor.active) button(g, "Leave", x + half + 4, y, half, "Closes the editor's world, back to the Engineer Client menu.") { SimWorld.leave() }
-        y -= BUTTON_H + 4
-        button(g, "Mobs: ${onOff(RoomEditorModule.mobs.value)}", x, y, half, "The room's usual mobs, standing still where one real run had them.") { RoomEditor.toggleMobs() }
-        button(g, "Doors: ${if (RoomEditorModule.testDoors.value) "§aAll" else "§7Entry"}", x + half + 4, y, half, "In a test: every door of the room open, or only the one you come in by. Counts from the next try.") { RoomEditorModule.testDoors.value = !RoomEditorModule.testDoors.value }
-        y -= BUTTON_H + 4
+        if (RoomEditor.active) button(g, "Leave", x2, y, half, "Closes the editor's world, back to the Engineer Client menu.") { SimWorld.leave() }
+        if (!here) return
+        g.centeredText(font, if (testing) "§a§lTEST" else "§6§lCREATE", x + LEFT_W / 2, winY + 174, -1)
+        if (testing) {
+            up()
+            button(g, "§6Back To Create", x, y, LEFT_W, "Where you were, with the blocks you had broken. Key: ${RoomEditor.keyName(RoomEditorModule.testKey)}") { mc.gui.setScreen(null); RoomEditor.toggleTest() }
+            up()
+            button(g, "§aRestart", x, y, LEFT_W, "An untouched room, from where this try began. Key: ${RoomEditor.keyName(RoomEditorModule.testFromKey)}") { mc.gui.setScreen(null); RoomEditor.testFromHere() }
+            return
+        }
+        up()
         val lines = DungeonWaypoints.routeLines
-        button(g, "Lines: ${if (lines == DungeonWaypoints.RouteLines.OFF) "§7Off" else if (lines == DungeonWaypoints.RouteLines.ROOM_EDITOR) "§aHere" else "§aAlways"}", x, y, half, "Joins the route's steps. Full line: you warp there. Dashed: on foot. Always: in real dungeons too.") {
+        button(g, "Restore Blocks", x, y, half, "Every block you broke while creating comes back.") { RoomEditor.restoreBlocks() }
+        button(g, "Lines: ${if (lines == DungeonWaypoints.RouteLines.OFF) "§7Off" else if (lines == DungeonWaypoints.RouteLines.ROOM_EDITOR) "§aHere" else "§aAlways"}", x2, y, half, "Joins the route's steps. Full line: you warp there. Dashed: on foot. Always: in real dungeons too.") {
             DungeonWaypoints.routeLines = DungeonWaypoints.RouteLines.entries[(lines.ordinal + 1) % 3]
         }
-        if (here && !RoomEditor.testing) button(g, "Restore Blocks", x + half + 4, y, half, "Every block you broke while creating comes back.") { RoomEditor.restoreBlocks() }
-        y -= BUTTON_H + 4
-        val speed = RoomEditorModule.speed.value
-        button(g, "-", x, y, 20) { speed(speed - if (it) 100 else 10) }
-        g.centeredText(font, "Speed $speed", x + LEFT_W / 2, y + 4, -1)
-        button(g, "+", x + LEFT_W - 20, y, 20, "Your speed in a test. Right click: 100 at once.") { speed(speed + if (it) 100 else 10) }
-        if (!here) return
-        y -= BUTTON_H + 4
-        button(g, if (RoomEditor.testing) "§eBack To Editing" else "§aTry The Route", x, y, LEFT_W, "Survival from the door, with your items and speed. Key: ${RoomEditorModule.testKey.value.displayName.string}") {
-            mc.gui.setScreen(null)
-            RoomEditor.toggleTest()
-        }
+        up()
+        button(g, "Other Routes: ${onOff(RoomEditorModule.otherRoutes.value)}", x, y, LEFT_W, "The steps of the room's other routes too, see-through. They can't be changed from there.") { RoomEditorModule.otherRoutes.value = !RoomEditorModule.otherRoutes.value }
+        up()
+        stepper(g, "Fly Speed ${RoomEditorModule.flySpeed.value.toInt()}%", x, y, LEFT_W, "How fast you fly while creating. Right click: 50 at once.") { up, right -> RoomEditor.setFlySpeed(RoomEditorModule.flySpeed.value.toInt() + (if (up) 1 else -1) * (if (right) 50 else 10)) }
+        up()
+        button(g, "Undo", x, y, half, "Takes back your last change to this room's waypoints, routes or doors. In the room: ${RoomEditor.keyName(RoomEditorModule.undoKey)}") { RoomEditor.undo(room, false) }
+        button(g, "Redo", x2, y, half, "In the room: ${RoomEditor.keyName(RoomEditorModule.redoKey)}") { RoomEditor.undo(room, true) }
+        up()
+        button(g, "§aTest This Route", x, y, LEFT_W, "On foot from the door, the room as in a run. Key: ${RoomEditor.keyName(RoomEditorModule.testKey)}") { mc.gui.setScreen(null); RoomEditor.toggleTest() }
     }
+
+    private fun stepper(g: GuiGraphicsExtractor, label: String, x: Int, y: Int, w: Int, about: String, change: (up: Boolean, right: Boolean) -> Unit) {
+        button(g, "-", x, y, 20, about) { change(false, it) }
+        g.centeredText(font, label, x + w / 2, y + 4, -1)
+        button(g, "+", x + w - 20, y, 20, about) { change(true, it) }
+    }
+
+    private val testing get() = here && RoomEditor.testing
 
     private fun onOff(on: Boolean) = if (on) "§aOn" else "§7Off"
 
@@ -102,18 +120,64 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         SimServer.run("room speed") { SimServer.player?.let { p -> Sim.asPlayer(p) { Fight.applySpeed(p) } } }
     }
 
-    // noted in a run, with the key of Waypoints > Mark Room To Fix
+    // the page of a test: which route, from where, under what conditions
+    private fun test(g: GuiGraphicsExtractor, x: Int, top: Int, w: Int): Int {
+        val list = WaypointStore.editable(room)!!
+        val shown = RoomEditor.shownRoute
+        var y = top
+        g.text(font, "§lRoute To Test", x, y + 4, -1)
+        y += BUTTON_H + 4
+        for (name in RoomEditor.routes(room)) {
+            val on = name == shown
+            g.fill(x, y, x + w, y + BUTTON_H, if (on) 0x3055FF55 else 0x0CFFFFFF)
+            val facts = " §8${list.count { it.route == name }} steps" + (RouteCover.of(room, name)?.let { " ${it.label}" } ?: "") + if (name == RoomEditor.runRoute()) " §7this door's" else ""
+            g.text(font, fit(name, w - 60 - font.width(facts)) + facts, x + 5, y + 4, if (on) GREEN else -1)
+            button(g, if (on) "§aTesting" else "Test", x + w - 50, y, 50, "Tries it from the door. The route you edit stays the same.") { mc.gui.setScreen(null); RoomEditor.tryRoute(name) }
+            y += BUTTON_H + 2
+        }
+        RoomBar.warning(shown, RoomEditor.runRoute())?.let { g.text(font, "$it§e.", x, y + 3, -1); y += 14 }
+        y += 8
+        g.text(font, "§lStart", x, y + 4, -1)
+        y += BUTTON_H + 4
+        val steps = shown?.let { RouteRules.steps(list, it) }.orEmpty()
+        val from = RoomEditor.startStep
+        val cols = max(1, w / 96)
+        val cw = (w + 4) / cols - 4
+        button(g, "Door", x, y, cw, "From the door you come in by.", on = from == null) { mc.gui.setScreen(null); shown?.let(RoomEditor::tryRoute) ?: RoomEditor.testFromHere() }
+        for ((i, s) in steps.withIndex()) {
+            val at = i + 1
+            button(g, "§b${s.order} §r${WaypointRules.typeName(s)}", x + at % cols * (cw + 4), y + at / cols * (BUTTON_H + 3), cw, "From this step, or the last place before it you stand on.", on = s === from) { mc.gui.setScreen(null); RoomEditor.testFrom(s) }
+        }
+        y += (steps.size / cols + 1) * (BUTTON_H + 3) + 8
+        g.text(font, "§lTest Settings", x, y + 4, -1)
+        y += BUTTON_H + 4
+        val half = (w - 6) / 2
+        val x2 = x + half + 6
+        with(RoomEditorModule) {
+            stepper(g, "Speed ${speed.value.toInt()}", x, y, half, "Your SkyBlock speed. Right click: 100 at once.") { up, right -> speed(speed.value.toInt() + (if (up) 1 else -1) * (if (right) 100 else 10)) }
+            stepper(g, "Ping ${ping.value.toInt()} ms", x2, y, half, "Delays the answer to your items, like playing on Hypixel with that ping. Right click: 50 at once.") { up, right -> ping.value = (ping.value.toInt() + (if (up) 1 else -1) * (if (right) 50 else 10)).coerceIn(0, 300) }
+            y += BUTTON_H + 4
+            button(g, "Mobs: ${onOff(mobs.value)}", x, y, half, "The room's usual mobs, standing still where one real run had them.") { RoomEditor.toggleMobs() }
+            button(g, "Open Doors: ${if (testDoors.value) "§aAll" else "§7Entry only"}", x2, y, half, "Counts from the next try.") { testDoors.value = !testDoors.value }
+        }
+        return y + BUTTON_H
+    }
+
+    // noted in a run with the key of Waypoints > Mark Room To Fix, or in a test with Mark Step To Fix
     private fun marks(g: GuiGraphicsExtractor, pack: RoomPack, x: Int, top: Int, w: Int): Int {
         val marks = RoomMarks.of(room)
         if (marks.isEmpty()) return top
         var y = top
+        g.text(font, "§lTo Fix", x, y + 4, -1)
+        y += BUTTON_H + 4
         val all = RoomVariants.variants(pack, room)
         for (m in marks) {
             val v = all.firstOrNull { it.key == m.variant } ?: all.firstOrNull { it.door.key == m.variant?.substringBefore('@') }
             val door = v?.let { pack.design(it.version.design) }?.let { RoomVariants.label(it, v.door) }
             g.fill(x, y, x + w, y + BUTTON_H, 0x30FFAA00)
             g.text(font, fit("§6To fix§r " + listOfNotNull(door ?: "door not known", m.route?.let { "route $it" }, m.step).joinToString(" §8|§r "), w - 100), x + 5, y + 4, -1)
-            button(g, "Open", x + w - 92, y, 44, "Opens the room from that door, on that route.") {
+            if (here && m.pos != null) button(g, "Go", x + w - 92, y, 44, "Takes you to that step, on its route.") { mc.gui.setScreen(null); RoomEditor.goToMark(m) }
+            else button(g, "Open", x + w - 92, y, 44, "Opens the room from that door, on that route.") {
                 val at = v ?: all.first()
                 RoomEditor.open(room, at, m.route?.takeIf { it in RoomEditor.routes(room) } ?: RoomEditor.assigned(room, at.key) ?: RoomEditor.assigned(room, at.door.key) ?: RouteRules.fallback(WaypointStore.editable(room).orEmpty()))
             }
@@ -128,8 +192,8 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         var y = top
         g.text(font, "§lRoutes", x, y + 4, -1)
         button(g, "+ New Route", x + w - 80, y, 80, "Names a route, then opens the room to place its steps.") { ask("New Route") { name -> RoomEditor.newRoute(room, name); edit(pack, name) } }
-        button(g, "Undo", x + w - 168, y, 40, "Takes back your last change to this room's waypoints, routes or doors. In the room: ${RoomEditor.keyName(RoomEditorModule.undoKey)}") { RoomEditor.undo(room, false) }
-        button(g, "Redo", x + w - 124, y, 40, "In the room: ${RoomEditor.keyName(RoomEditorModule.redoKey)}") { RoomEditor.undo(room, true) }
+        if (!here) button(g, "Undo", x + w - 168, y, 40, "Takes back your last change to this room's waypoints, routes or doors. In the room: ${RoomEditor.keyName(RoomEditorModule.undoKey)}") { RoomEditor.undo(room, false) }
+        if (!here) button(g, "Redo", x + w - 124, y, 40, "In the room: ${RoomEditor.keyName(RoomEditorModule.redoKey)}") { RoomEditor.undo(room, true) }
         y += BUTTON_H + 4
         val fallback = RouteRules.fallback(list)
         for (name in RoomEditor.routes(room)) {

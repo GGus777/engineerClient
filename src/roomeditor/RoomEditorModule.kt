@@ -25,6 +25,9 @@ object RoomEditorModule : Module(
     val missing = +BooleanSetting("Missing Secrets", true, desc = "While editing a route: names the room's secrets no waypoint of the route is on, where they are.")
     val clipKey = +KeybindSetting("Fly Through Walls Keybind", InputConstants.KEY_V, "While creating: lets you fly through blocks, or stops it. Off each time a room is opened.").onPress { RoomEditor.toggleClip() }
     val flySpeed = +NumberSetting("Fly Speed", 100, 20..400, 10, unit = "%", desc = "How fast you fly while creating.")
+    val nextRouteKey = +KeybindSetting("Next Route Keybind", InputConstants.KEY_N, "While creating: edits the room's next route. In a test: tries it.").onPress { RoomEditor.nextRoute() }
+    val otherRoutes = +BooleanSetting("Show Other Routes", false, desc = "While creating: the steps of the room's other routes too, see-through. They can't be changed from there.")
+    val fixKey = +KeybindSetting("Mark Step To Fix Keybind", InputConstants.KEY_K, "In a test: notes the step you are at, to find it again while creating. Changes nothing. Again: takes the note back.").onPress { RoomMarks.markStep() }
     val breakerRegen = +NumberSetting("Dungeonbreaker Regen", 11.0, 1.0..30.0, 0.5, unit = "s", desc = "In a test: how long a broken block stays broken (Hypixel: ~11 s).")
     val breakerRefill = +NumberSetting("Dungeonbreaker Refill", 3, 1..10, 1, unit = "/s", desc = "In a test: charges back each second (20 max).")
     val breakerInfinite = +BooleanSetting("Infinite Charges In Tests", false, desc = "The Dungeonbreaker never runs out in a test either. While editing it never does.")

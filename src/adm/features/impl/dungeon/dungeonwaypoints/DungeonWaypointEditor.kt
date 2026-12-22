@@ -24,8 +24,12 @@ import com.engineerclient.render.overlay.BoxBatchKeys
 import com.engineerclient.render.overlay.OverlayKeys
 import com.engineerclient.render.overlay.OverlayLayer
 import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.roomeditor.RoomClip
 import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RoomEditorModule
+import com.engineerclient.roomeditor.RoomMarks
 import com.engineerclient.roomeditor.RoomPhotos
+import com.engineerclient.roomeditor.RoomTools
 import com.engineerclient.roomeditor.RouteCover
 import com.engineerclient.roomeditor.RouteView
 import com.engineerclient.roomeditor.WaypointScreen
@@ -53,6 +57,22 @@ internal object WaypointView {
     private class Line(val a: Vec3, val b: Vec3, val rgba: Int, val walk: Boolean)
     private var lines: List<Line> = emptyList()
     private var boxesLines = false
+
+    // Room Editor, Show Other Routes: theirs, only to look at
+    private var others: List<DungeonWaypoint> = emptyList()
+    private var othersOf: String? = null
+    private var othersRoom: DungeonRoom? = null
+    private var othersRevision = -1
+    private var boxesOthers: List<DungeonWaypoint> = emptyList()
+
+    private fun others(room: DungeonRoom): List<DungeonWaypoint> {
+        if (!RoomEditor.editing || !RoomEditorModule.otherRoutes.value) return emptyList()
+        if (room !== othersRoom || RoomEditor.route != othersOf || othersRevision != WaypointStore.revision) {
+            othersRoom = room; othersOf = RoomEditor.route; othersRevision = WaypointStore.revision
+            others = RouteRules.others(WaypointStore.editable(room).orEmpty(), othersOf).map { it.copy(blockPos = room.getRealCoords(it.blockPos), aabb = room.getRealAABB(it.aabb)) }
+        }
+        return others
+    }
 
     // retained room waypoint boxes: rebuilt when the shown list (identity) or global depth changes
     private val boxesLayer = OverlayLayer(OverlayOwner.ROOM_WAYPOINTS, "room")
@@ -120,6 +140,10 @@ internal object WaypointView {
     // the edit pack's, numbered as shown; null = no more, or not highlighted
     fun nextStep(room: DungeonRoom): DungeonWaypoint? { visible(room); return ownNext }
 
+    // the edit pack's route and what it shows, whatever is highlighted
+    fun ownWay(room: DungeonRoom): Pair<RouteProgress, List<DungeonWaypoint>>? = ways(room).getOrNull(RouteView.packs.indexOf(DungeonWaypoints.editPackId))
+    fun current(room: DungeonRoom): DungeonWaypoint? = ownWay(room)?.let { (way, list) -> way.next(list) }
+
     // as of the last frame
     fun nextDrawn(room: DungeonRoom): DungeonWaypoint? = if (room === this.room) ownNext else null
 
@@ -155,12 +179,14 @@ internal object WaypointView {
         // the frame a room photo is taken from
         if (!DungeonUtils.inClear || RoomPhotos.taking) return
         val list = visible(room)
-        if (list.isNotEmpty() && !(DungeonWaypoints.hideWhenDone && room.checkmark == MapCheckmark.GREEN)) {
+        val others = others(room)
+        if ((list.isNotEmpty() || others.isNotEmpty()) && !(DungeonWaypoints.hideWhenDone && room.checkmark == MapCheckmark.GREEN)) {
             val noDepth = DungeonWaypoints.disableDepth
             val withLines = showsLines()
-            if (boxesFor !== list || boxesNoDepth != noDepth || boxesLines != withLines) { boxesFor = list; boxesNoDepth = noDepth; boxesLines = withLines; boxesVer++ }
+            if (boxesFor !== list || boxesNoDepth != noDepth || boxesLines != withLines || boxesOthers !== others) { boxesOthers = others; boxesFor = list; boxesNoDepth = noDepth; boxesLines = withLines; boxesVer++ }
             boxesLayer.draw(event, OverlayKeys.versioned(OverlayKeys.L_ROOM_WAYPOINTS, boxesVer)) { batch ->
                 fillBoxes(batch, list, looks, noDepth)
+                for (w in others) if (!w.color.isTransparent) batch.outline(w.aabb.move(w.blockPos), w.color.multiplyAlphaRgba(0.25f), depth = w.depth && !noDepth)
                 if (withLines) for (l in lines) if (l.walk) dashes(batch, l) else batch.segment(l.a, l.b, l.rgba)
             }
 
@@ -170,7 +196,7 @@ internal object WaypointView {
             for (i in 0 until labelCount) event.drawText(labelText[i]!!, labelPos[i]!!, scale, labelDepth[i], labelRgba[i])
         }
         if (DungeonWaypoints.editing) WaypointEditor.drawCursor(event)
-        if (RoomEditor.editing) RouteCover.drawMissing(event, room)
+        if (RoomEditor.editing) { RouteCover.drawMissing(event, room); RoomMarks.draw(event, room) }
     }
 
     private fun fillBoxes(boxes: BoxBatch, list: List<DungeonWaypoint>, looks: Array<NextStep.Look>?, noDepth: Boolean) {
@@ -259,6 +285,8 @@ internal object WaypointEditor {
         val key = event.key
         if (key.type != InputConstants.Type.MOUSE || mc.gui.screen() != null) return
         if (key.value == InputConstants.MOUSE_BUTTON_MIDDLE) return middleClick(event)
+        val right = key.value == InputConstants.MOUSE_BUTTON_RIGHT
+        if (right || key.value == InputConstants.MOUSE_BUTTON_LEFT) RoomTools.held()?.let { event.cancel(); return RoomTools.click(it, right) }
         if (key.value != InputConstants.MOUSE_BUTTON_RIGHT) return
         // Room Editor: a right click uses the item in hand
         if (RoomEditor.editing) return
@@ -329,7 +357,7 @@ internal object WaypointEditor {
         if (rel != w.blockPos && WaypointView.visible(room).any { it.blockPos == pos }) return modMessage("§cThere is a waypoint here already.")
         RoomEditor.moving = null
         if (rel == w.blockPos) return modMessage("§7Not moved.")
-        val fitted = room.getRelativeAABB(blockBox(room.getRealCoords(w.blockPos))) == w.aabb
+        val fitted = fitted(room, w)
         val to = w.copy(
             blockPos = rel, aabb = if (fitted) room.getRelativeAABB(blockBox(pos)) else w.aabb,
             secretKind = if (w.isSecret) secretKindAt(pos) ?: w.secretKind else w.secretKind,
@@ -337,6 +365,31 @@ internal object WaypointEditor {
         val others = WaypointView.active(room).filter { o -> own.none { it === o } }
         if (!WaypointRules.move(own, w, to, others)) return modMessage("§cYour waypoints changed meanwhile, try again.")
         if (w.isSecret && others.any { it.link == w.blockPos } && others.none { it.isSecret && it.blockPos == w.blockPos }) modMessage("§eAnother active pack has a waypoint linked to this secret: that link stays where it was.")
+        WaypointStore.roomEdited(room)
+    }
+
+    private fun fitted(room: DungeonRoom, w: DungeonWaypoint) = room.getRelativeAABB(blockBox(room.getRealCoords(w.blockPos))) == w.aabb
+
+    fun copyAtTarget(cut: Boolean) {
+        val room = DungeonUtils.currentRoom ?: return
+        val own = WaypointStore.editable(room) ?: return
+        val w = target()?.let { ownAt(room, own, room.getRelativeCoords(it)) } ?: return modMessage("§7Look at a waypoint of your pack to ${if (cut) "cut" else "copy"} it.")
+        RoomTools.clip = RoomClip(w, fitted(room, w), if (w.route != null) w.order != null else DungeonWaypoints.numbered(w.type, w.custom))
+        RoomEditor.moving = null
+        if (cut) {
+            if (!RoomEditor.removeStep(room.data?.name ?: return, own, w)) return
+            WaypointStore.roomEdited(room)
+        }
+        modMessage("§7${if (cut) "Cut" else "Copied"}: §f${RoomTools.clipName()}")
+    }
+
+    fun pasteAtTarget() {
+        val clip = RoomTools.clip ?: return modMessage("§7Nothing copied yet.")
+        val room = DungeonUtils.currentRoom ?: return
+        val own = WaypointStore.editable(room) ?: return
+        val pos = target() ?: return
+        if (WaypointView.visible(room).any { it.blockPos == pos }) return modMessage("§cThere is a waypoint here already.")
+        RoomEditor.addStep(room.data?.name ?: return, own, clip.on(room.getRelativeCoords(pos), room.getRelativeAABB(blockBox(pos)), secretKindAt(pos)), RouteView.routeOf(room), clip.numbered)
         WaypointStore.roomEdited(room)
     }
 

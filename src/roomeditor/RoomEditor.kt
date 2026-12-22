@@ -84,6 +84,9 @@ object RoomEditor {
     private var blocks: RoomTry<BlockState>? = null
     private class Place(val pos: Vec3, val yaw: Float, val pitch: Float)
     private var place: Place? = null
+    // where the last try put you, null = not there yet
+    @Volatile var spawned: Vec3? = null
+        private set
     // of this test; one of an earlier try may still be waiting for its ping
     @Volatile var tries = 0
         private set
@@ -156,6 +159,7 @@ object RoomEditor {
     internal fun checkRoute(was: List<String> = emptyList()) {
         val room = plan?.name ?: return
         val now = routes(room)
+        if (tried != null && tried !in now) tried = null
         if (route != null && route !in now) route = (now - was.toSet()).singleOrNull()?.takeIf { now.size == was.size }
     }
 
@@ -259,7 +263,7 @@ object RoomEditor {
         mode(p)
         refreshMobs()
         Fight.later(20, "room editor welcome") {
-            Sim.note("§f${plan?.name}§7. Middle click: place a waypoint, or open the one you look at. §f${RoomEditorModule.testKey.value.displayName.string}§7: try the route. §f${keyName(RoomEditorModule.undoKey)}§7: undo. Nether Star or /roomeditor: doors and routes.")
+            Sim.note("§f${plan?.name}§7. Middle click: place a waypoint, or open the one you look at. §f${RoomEditorModule.testKey.value.displayName.string}§7: test the route. §f${keyName(RoomEditorModule.undoKey)}§7: undo. Nether Star or /roomeditor: doors and routes.")
         }
     }
 
@@ -354,6 +358,14 @@ object RoomEditor {
         SimServer.run("room mobs") { refreshMobs() }
     }
 
+    fun setFlySpeed(percent: Int) {
+        RoomEditorModule.flySpeed.value = percent.coerceIn(20, 400)
+        SimServer.run("room fly speed") { SimServer.player?.takeIf { !testing }?.let { p -> p.abilities.flyingSpeed = RoomEditorSpeed.fly(RoomEditorModule.flySpeed.value.toInt()); p.onUpdateAbilities() } }
+    }
+
+    // null = the door
+    val startStep: DungeonWaypoint? get() = start?.step
+
     fun toggleTest() {
         if (!here) return
         if (!testing) return test(null)
@@ -374,13 +386,15 @@ object RoomEditor {
         }
         mode(p)
         refreshMobs()
-        if (move) toStart(p)
+        if (move) { toStart(p); spawned = p.position() }
     }
 
     private fun test(from: Start?) {
         start = from
+        if (!testing) tried = from?.step?.route ?: route ?: runRoute()
         testing = true
         moving = null
+        spawned = null
         WaypointStore.clearClicks()
         StepWatch.quiet()
         val room = plan?.name
@@ -405,12 +419,51 @@ object RoomEditor {
         EngineerClient.msg("§7Step §b${to.order}§7: §f${WaypointRules.typeName(to)}")
     }
 
+    // while creating: the route edited. In a test: the one tried, whatever is edited
+    private var tried: String? = null
+    val shownRoute: String? get() = if (testing) tried else route
+
+    // what a run shows from this door
+    fun runRoute(): String? {
+        val room = plan ?: return null
+        return assigned(room.name, room.variant.key) ?: assigned(room.name, room.variant.door.key) ?: RouteRules.pick(WaypointStore.editable(room.name).orEmpty(), room.variant.key)
+    }
+
+    // in a test or to start one; the route edited stays
+    fun tryRoute(name: String) {
+        if (!here) return
+        if (!testing) route = name
+        tried = name
+        test(null)
+    }
+
+    fun nextRoute() {
+        if (!here || mc.gui.screen() != null) return
+        val room = plan?.name ?: return
+        val names = routes(room)
+        val to = RouteRules.after(names, shownRoute) ?: return EngineerClient.msg("§7$room has no other route.")
+        moving = null
+        if (testing) return tryRoute(to)
+        route = to
+        EngineerClient.msg("§7Editing route §f$to §8(${names.indexOf(to) + 1}/${names.size})")
+    }
+
+    // a step noted in a test: takes you there, to change it
+    fun goToMark(m: RoomMark) {
+        if (!here) return
+        if (testing) toggleTest()
+        m.route?.takeIf { it in routes(m.room) }?.let { route = it }
+        val room = DungeonUtils.currentRoom ?: return
+        val at = room.getRealCoords(m.pos ?: return)
+        SimServer.run("room editor mark") { SimServer.player?.let { Sim.tp(it, at.x + 0.5, standOn(at), at.z + 0.5) } }
+    }
+
     // from the last place you stand on at or before that step of the route
     fun testFrom(w: DungeonWaypoint) {
         if (!here) return
         val room = DungeonUtils.currentRoom ?: return
         val list = WaypointStore.editable(room) ?: return
-        if (w.route == null || w.route != route || w.order == null) return EngineerClient.msg("§cThat waypoint is no step of the route you are editing.")
+        if (w.route == null || w.route != shownRoute || w.order == null) return EngineerClient.msg("§cThat waypoint is no step of the route you are editing.")
         val stand = RouteRules.standBefore(list, w) ?: return test(null)
         val at = room.getRealCoords(stand.blockPos)
         val to = RouteRules.steps(list, w.route).let { it.getOrNull(it.indexOf(stand) + 1) }?.let { room.getRealCoords(it.blockPos) }
@@ -424,7 +477,7 @@ object RoomEditor {
         val room = DungeonUtils.currentRoom ?: return
         val list = WaypointStore.editable(room) ?: return
         // its route may have another name by now
-        val last = start?.step?.let { s -> list.firstOrNull { it.order != null && it.route == route && it.type == s.type && it.blockPos == s.blockPos } }
+        val last = start?.step?.let { s -> list.firstOrNull { it.order != null && it.route == shownRoute && it.type == s.type && it.blockPos == s.blockPos } }
         if (testing) return test(start?.let { s -> last?.let { Start(it, s.at, s.yaw) } })
         val w = WaypointEditor.stepAtTarget(room, list) ?: last
         if (w == null) EngineerClient.msg("§7Look at a step of the route to try it from there.") else testFrom(w)

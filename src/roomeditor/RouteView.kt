@@ -109,7 +109,7 @@ object RouteView {
         val v = views[room] ?: View().also { views[room] = it }
         at = v
         val plan = if (RoomEditor.here) RoomEditor.plan else null
-        val edited = if (plan != null) RoomEditor.route else null
+        val edited = if (plan != null) RoomEditor.shownRoute else null
         val pack = DungeonWaypoints.editPackId
         val revision = WaypointStore.revision
         val c = if (plan != null) null else came[room]

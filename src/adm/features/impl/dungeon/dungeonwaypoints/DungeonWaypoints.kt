@@ -72,7 +72,7 @@ object DungeonWaypoints : Module(
     // the Room Editor has its own edit and test modes
     val editing: Boolean get() = if (RoomEditor.here) RoomEditor.editing else allowEdits
 
-    private val editorHud by HUD("Editor HUD", "The waypoint you're placing or looking at. In the Room Editor also the route, the next step's number and the Dungeonbreaker's mode.", false) {
+    private val editorHud by HUD("Editor HUD", "The waypoint you're placing or looking at. In the Room Editor also whether you are creating or testing, the route, the next step and the keys.", false) {
         EditorHud.draw(this, it)
     }.withStateHash { EngineerHudCache.tickWhile(RoomEditor.here || editing && DungeonUtils.currentRoom != null) }
 

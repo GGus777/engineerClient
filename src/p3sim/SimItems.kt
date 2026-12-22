@@ -3,6 +3,7 @@ package com.engineerclient.p3sim
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RoomTool
 import com.engineerclient.p3sim.ClearItems
 import com.google.common.collect.ImmutableMultimap
 import com.mojang.authlib.GameProfile
@@ -967,7 +968,10 @@ object SimItems {
     }
 
     // Room Editor, creating
-    private fun makeBar() = listOf(3 to AOTV, 4 to DUNGEONBREAKER, 8 to MENU)
+    private fun makeBar() = RoomTool.entries.mapIndexed { i, t -> i to tool(t) } + listOf(3 to AOTV, 4 to DUNGEONBREAKER, 8 to MENU)
+
+    // none of these has a use of its own on a block
+    private fun tool(t: RoomTool) = item(when (t) { RoomTool.TYPE -> Items.BLAZE_POWDER; RoomTool.COPY -> Items.BOOK; RoomTool.PASTE -> Items.PAPER }, t.id, t.title, t.about)
 
     // Spirit Sceptre = BAT_WAND internally (packdisabler draws it by that id).
     const val SCEPTRE = "STARRED_BAT_WAND"
@@ -998,6 +1002,8 @@ object SimItems {
             if (simClient(level)) {
                 // Menu opens client side; all else server's.
                 if (id == "SKYBLOCK_MENU") { mc.execute { P3Sim.openMenu() }; return@register InteractionResult.FAIL }
+                // WaypointEditor has had the click: nothing goes to the server
+                if (RoomTool.of(id) != null) return@register InteractionResult.FAIL
                 return@register InteractionResult.PASS
             }
             if (!simServer(level) || player !is ServerPlayer) return@register InteractionResult.PASS
@@ -1014,6 +1020,8 @@ object SimItems {
             val id = idOf(player.getItemInHand(hand))
             if (simClient(level)) {
                 if (id == "SKYBLOCK_MENU") { mc.execute { P3Sim.openMenu() }; return@register InteractionResult.FAIL }
+                // WaypointEditor has had the click: nothing goes to the server
+                if (RoomTool.of(id) != null) return@register InteractionResult.FAIL
                 return@register InteractionResult.PASS
             }
             if (!simServer(level) || player !is ServerPlayer) return@register InteractionResult.PASS
@@ -1078,6 +1086,7 @@ object SimItems {
         val player = mc.player ?: return false
         val level = mc.level ?: return false
         if (!simClient(level)) return false
+        if (RoomTool.of(idOf(player.mainHandItem)) != null) return true
         val at = pos.immutable()
         // Client hits twice on press t (startAttack, continueAttack restarting cancelled break) + every held t; main sees 1 start_destroy/press -> once per press per block.
         val again = at == hitHeld
