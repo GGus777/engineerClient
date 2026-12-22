@@ -11,6 +11,7 @@ import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import kotlin.math.max
+import kotlin.math.min
 
 class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
     private var search = ""
@@ -18,6 +19,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
     private var total = 0
     private var sections: List<RoomListView.Section<RoomDesign>> = emptyList()
     private var filledAt = -1
+    private var box: EditBox? = null
 
     override fun init() {
         super.init()
@@ -28,12 +30,17 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         box.setResponder { search = it; scroll = 0; fill() }
         addRenderableWidget(box)
         setInitialFocus(box)
+        this.box = box
         fill()
     }
 
-    private fun show(to: RoomListView) {
+    private fun keep(to: RoomListView) {
         view = to
         RoomEditorModule.listView.value = to.save()
+    }
+
+    private fun show(to: RoomListView) {
+        keep(to)
         scroll = 0
         fill()
     }
@@ -62,21 +69,33 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         scrolled(g, x0, top, w, winY + winH - 8 - top) { from ->
             var y = from
             for (s in sections) {
-                s.title?.let { title ->
-                    g.text(font, "§l$title", x0, y + 3, -1)
-                    val after = x0 + font.width("§l$title") + 6
-                    g.fill(after, y + 7, x0 + w, y + 8, 0x30FFFFFF)
-                    y += TITLE_H
+                val start = y
+                val closed = s.title != null && s.key in view.closed
+                if (s.title != null) y += TITLE_H
+                val stuck = s.title != null && !closed && start < top
+                if (!closed) {
+                    for ((i, d) in s.rooms.withIndex()) {
+                        val cy = y + i / cols * (CARD_H + GAP)
+                        if (cy + CARD_H < top || cy > winY + winH) continue
+                        card(g, pack, d, x0 + i % cols * (CARD_W + GAP), cy, if (stuck) top + TITLE_H else top)
+                    }
+                    y += (s.rooms.size + cols - 1) / cols * (CARD_H + GAP) + if (s.title == null) 0 else GAP
                 }
-                for ((i, d) in s.rooms.withIndex()) {
-                    val cy = y + i / cols * (CARD_H + GAP)
-                    if (cy + CARD_H < winY || cy > winY + winH) continue
-                    card(g, pack, d, x0 + i % cols * (CARD_W + GAP), cy)
-                }
-                y += (s.rooms.size + cols - 1) / cols * (CARD_H + GAP) + if (s.title == null) 0 else GAP
+                // after its rooms, which go under it. The next part pushes it out
+                if (s.title != null && y > top) title(g, s.key, s.title, closed, x0, if (stuck) min(top, y - TITLE_H) else start, w, stuck, start - from)
             }
             y
         }
+    }
+
+    // at = where its part starts in the list
+    private fun title(g: GuiGraphicsExtractor, key: String, title: String, closed: Boolean, x: Int, y: Int, w: Int, stuck: Boolean, at: Int) {
+        if (stuck) g.fill(x, y, x + w, y + TITLE_H, 0xFF121216.toInt())
+        // folded from further down, the list stays on it
+        val hot = area(x, y, w, TITLE_H) { scroll = min(scroll, at); keep(view.fold(key)) }
+        val text = (if (closed) "▸ " else "▾ ") + "§l$title"
+        g.text(font, text, x, y + 3, if (hot) ACCENT else -1)
+        g.fill(x + font.width(text) + 6, y + 7, x + w, y + 8, if (hot) 0x60FFFFFF else 0x30FFFFFF)
     }
 
     // where the rooms begin under it
@@ -88,15 +107,21 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
             x += w + 4
         }
         val y1 = winY + 9
-        chip("Sort: ${view.sort.label}", "What the rooms are ordered by. Size and Type cut the list in titled parts. Click: next. Right click: previous.", y = y1) { back ->
+        chip("Sort: ${view.sort.label}", "What the rooms are ordered by, in each type when several are shown. Click: next. Right click: previous.", y = y1) { back ->
             show(view.copy(sort = RoomSort.entries[(view.sort.ordinal + if (back) -1 else 1).mod(RoomSort.entries.size)]))
         }
         chip(if (view.sort == RoomSort.NAME) (if (view.down) "Z-A" else "A-Z") else if (view.down) "Descending" else "Ascending", "Turns the order round.", y = y1) { show(view.copy(down = !view.down)) }
-        if (view != RoomListView()) chip("Reset", "Every room again, by name.", y = y1) { show(RoomListView()) }
 
         val y2 = y1 + BUTTON_H + 4
+        val resetW = font.width("Reset") + 12
+        val resetX = winX + winW - 12 - resetW
+        if (view != RoomListView() || search.isNotEmpty()) button(g, "Reset", resetX, y2, resetW, "Every room again, by name.") { box?.value = ""; show(RoomListView()) }
+        else {
+            g.fill(resetX, y2, resetX + resetW, y2 + BUTTON_H, 0x0CFFFFFF)
+            g.centeredText(font, "Reset", resetX + resetW / 2, y2 + 4, 0xFF606060.toInt())
+        }
         x = winX + 10
-        for (c in RoomCategory.entries) chip(c.label, view.about(c), view.on(c), y2) { show(view.toggle(c)) }
+        for (c in RoomCategory.entries) chip(c.label, view.about(c), view.on(c), y2) { right -> show(if (right) view.only(c) else view.toggle(c)) }
         x += 8
         chip("Routes: ${view.routes.label}", "Only rooms with a route, or without one. Click: next.", view.routes != RouteFilter.ANY, y2) { back ->
             show(view.copy(routes = RouteFilter.entries[(view.routes.ordinal + if (back) -1 else 1).mod(RouteFilter.entries.size)]))
@@ -108,7 +133,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         if (open.isEmpty()) return y3 + 2
         x = winX + 10
         for (c in open) {
-            for (t in c.tags) chip(t.label, "Click one to see only it, others to add them.", t in view.tags, y3) { show(view.toggle(t)) }
+            for (t in c.tags) chip(t.label, "Click: takes it out or puts it back. Right click: only this one, again for all.", t in view.tags, y3) { right -> show(if (right) view.only(t) else view.toggle(t)) }
             x += 8
         }
         return y3 + BUTTON_H + 6
@@ -119,8 +144,8 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         ModuleManager.saveModule(RoomEditorModule)
     }
 
-    private fun card(g: GuiGraphicsExtractor, pack: RoomPack, d: RoomDesign, x: Int, y: Int) {
-        val hot = area(x, y, CARD_W, CARD_H) { mc.gui.setScreen(RoomScreen(d.name, this)) }
+    private fun card(g: GuiGraphicsExtractor, pack: RoomPack, d: RoomDesign, x: Int, y: Int, under: Int) {
+        val hot = area(x, y, CARD_W, CARD_H) { mc.gui.setScreen(RoomScreen(d.name, this)) } && mouseY >= under
         g.fill(x, y, x + CARD_W, y + CARD_H, if (hot) 0x30FFFFFF else 0x12FFFFFF)
         photo(g, pack, d, x + 4, y + 4, CARD_W - 8, PHOTO_H)
         g.centeredText(font, fit(d.name, CARD_W - 6), x + CARD_W / 2, y + PHOTO_H + 8, -1)

@@ -30,73 +30,86 @@ enum class RoomTag(val category: RoomCategory, val label: String) {
     }
 }
 
-// sections = the list is cut in titled parts
-enum class RoomSort(val label: String, val sections: Boolean = false) { NAME("Name"), SIZE("Size", true), TYPE("Type", true), ROUTES("Routes"), SECRETS("Secrets") }
+enum class RoomSort(val label: String) { NAME("Name"), SIZE("Size"), TYPE("Type"), ROUTES("Routes"), SECRETS("Secrets") }
 
 enum class RouteFilter(val label: String) { ANY("Any"), WITH("With"), WITHOUT("Without") }
 
-// tags empty = every room
+// tags = what is shown, never none. closed = the parts folded up, by their key
 data class RoomListView(
     val sort: RoomSort = RoomSort.NAME, val down: Boolean = false,
-    val tags: Set<RoomTag> = emptySet(), val routes: RouteFilter = RouteFilter.ANY, val toFix: Boolean = false,
+    val tags: Set<RoomTag> = ALL, val routes: RouteFilter = RouteFilter.ANY, val toFix: Boolean = false, val closed: Set<String> = emptySet(),
 ) {
     class Room<T>(val of: T, val name: String, val tag: RoomTag?, val shape: String, val secrets: Int, val routes: Int, val toFix: Boolean)
     // title null = the list isn't cut
-    class Section<T>(val title: String?, val rooms: List<T>)
+    class Section<T>(val key: String, val title: String?, val rooms: List<T>)
 
     fun on(c: RoomCategory) = c.tags.any { it in tags }
 
     // Not once it is on: its sub-tags are under the mouse then, and say the same
     fun about(c: RoomCategory): String? = if (c == RoomCategory.ALWAYS && !on(c)) "The rooms every run has: Entrance, Blood and Fairy." else null
 
-    // all of a category, or none of it
-    fun toggle(c: RoomCategory) = copy(tags = if (on(c)) tags - c.tags.toSet() else tags + c.tags)
+    private fun showing(t: Set<RoomTag>) = copy(tags = t.ifEmpty { ALL })
 
-    // The first one picked in a whole category leaves only it, the next ones add to it. None left = the whole category again
-    fun toggle(t: RoomTag): RoomListView {
-        val all = t.category.tags.toSet()
-        val picked = when {
-            tags.containsAll(all) -> setOf(t)
-            t in tags -> (tags intersect all) - t
-            else -> (tags intersect all) + t
-        }
-        return copy(tags = tags - all + picked.ifEmpty { all })
-    }
+    // Left click: out of what is shown, or back in it. The last one taken out = everything again
+    fun toggle(c: RoomCategory) = showing(if (on(c)) tags - c.tags.toSet() else tags + c.tags)
+    fun toggle(t: RoomTag) = showing(if (t in tags) tags - t else tags + t)
 
-    fun shows(r: Room<*>) = (tags.isEmpty() || r.tag in tags) && (!toFix || r.toFix) && when (routes) {
+    // Right click: nothing else, and everything again when that is already so
+    fun only(c: RoomCategory) = only(c.tags.toSet())
+    fun only(t: RoomTag) = only(setOf(t))
+    private fun only(t: Set<RoomTag>) = showing(if (tags == t) ALL else t)
+
+    fun fold(key: String) = copy(closed = if (key in closed) closed - key else closed + key)
+
+    fun shows(r: Room<*>) = (tags == ALL || r.tag in tags) && (!toFix || r.toFix) && when (routes) {
         RouteFilter.ANY -> true
         RouteFilter.WITH -> r.routes > 0
         RouteFilter.WITHOUT -> r.routes == 0
     }
 
-    // rooms that are equal in the order go by name, A to Z
+    // Cut by type as soon as two categories are shown, whatever the order: that goes inside each part. By size only within one category.
+    // Rooms that are equal in the order go by name, A to Z
     fun <T> sections(rooms: List<Room<T>>): List<Section<T>> {
         val shown = rooms.filter(::shows).sortedBy { it.name.lowercase() }
-        fun <K : Comparable<K>> by(key: (Room<T>) -> K) = if (down) shown.sortedByDescending(key) else shown.sortedBy(key)
-        fun whole(l: List<Room<T>>) = if (l.isEmpty()) emptyList() else listOf(Section(null, l.map { it.of }))
-        fun cut(label: (Int) -> String, key: (Room<T>) -> Int) =
-            by(key).groupBy(key).map { (k, l) -> Section("${label(k)} §8(${l.size})", l.map { it.of }) }
-        return when (sort) {
-            RoomSort.NAME -> whole(if (down) shown.reversed() else shown)
-            RoomSort.ROUTES -> whole(by { it.routes })
-            RoomSort.SECRETS -> whole(by { it.secrets })
-            RoomSort.SIZE -> cut({ SIZES.getOrElse(it) { "Other" } }) { r -> SIZES.indexOf(r.shape).let { if (it < 0) SIZES.size else it } }
-            RoomSort.TYPE -> cut({ RoomCategory.entries.getOrNull(it)?.label ?: "Other" }) { it.tag?.category?.ordinal ?: RoomCategory.entries.size }
+        fun type(r: Room<T>) = r.tag?.category?.ordinal ?: RoomCategory.entries.size
+        fun size(r: Room<T>) = SIZES.indexOf(r.shape).let { if (it < 0) SIZES.size else it }
+        fun by(key: (Room<T>) -> Int) = if (down) shown.sortedByDescending(key) else shown.sortedBy(key)
+        val ordered = when (sort) {
+            RoomSort.NAME -> if (down) shown.reversed() else shown
+            RoomSort.SIZE -> by(::size)
+            RoomSort.TYPE -> by(::type)
+            RoomSort.ROUTES -> by { it.routes }
+            RoomSort.SECRETS -> by { it.secrets }
+        }
+        fun cut(parts: List<Room<T>>, key: (Room<T>) -> Int, label: (Int) -> String) =
+            parts.groupBy(key).map { (k, l) -> label(k).let { Section(it, "$it §8(${l.size})", l.map { r -> r.of }) } }
+        return when {
+            sort == RoomSort.TYPE || RoomCategory.entries.count(::on) > 1 ->
+                cut(if (sort == RoomSort.TYPE) ordered else ordered.sortedBy(::type), ::type) { RoomCategory.entries.getOrNull(it)?.label ?: "Other" }
+            sort == RoomSort.SIZE -> cut(ordered, ::size) { SIZES.getOrElse(it) { "Other" } }
+            ordered.isEmpty() -> emptyList()
+            else -> listOf(Section("", null, ordered.map { it.of }))
         }
     }
 
-    fun save(): String = listOf(sort.name, if (down) "down" else "up", routes.name, if (toFix) "fix" else "", tags.joinToString(",") { it.name }).joinToString(";")
+    fun save(): String = listOf(
+        sort.name, if (down) "down" else "up", routes.name, if (toFix) "fix" else "",
+        if (tags == ALL) "" else tags.joinToString(",") { it.name }, closed.joinToString(","),
+    ).joinToString(";")
 
     companion object {
+        val ALL = RoomTag.entries.toSet()
         val SIZES = listOf("1x1", "1x2", "1x3", "1x4", "L", "2x2")
+        private val PARTS = RoomCategory.entries.map { it.label } + SIZES + "Other"
 
         // whatever isn't known any more is left out
         fun read(saved: String): RoomListView {
             val p = saved.split(';')
             return RoomListView(
                 RoomSort.entries.firstOrNull { it.name == p.getOrNull(0) } ?: RoomSort.NAME, p.getOrNull(1) == "down",
-                p.getOrNull(4).orEmpty().split(',').mapNotNullTo(LinkedHashSet()) { n -> RoomTag.entries.firstOrNull { it.name == n } },
+                p.getOrNull(4).orEmpty().split(',').mapNotNullTo(LinkedHashSet()) { n -> RoomTag.entries.firstOrNull { it.name == n } }.ifEmpty { ALL },
                 RouteFilter.entries.firstOrNull { it.name == p.getOrNull(2) } ?: RouteFilter.ANY, p.getOrNull(3) == "fix",
+                p.getOrNull(5).orEmpty().split(',').filterTo(LinkedHashSet()) { it in PARTS },
             )
         }
     }

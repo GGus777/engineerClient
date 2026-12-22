@@ -26,35 +26,41 @@ class RoomListViewTest {
         }
     }
 
+    private val classic = RoomListView().only(RoomCategory.CLASSIC)
+
     @Test fun aCategorysTipLeavesItsSubTagsInSight() {
-        assertNotNull(RoomListView().about(RoomCategory.ALWAYS))
-        assertEquals(null, RoomListView().toggle(RoomCategory.ALWAYS).about(RoomCategory.ALWAYS))
+        assertEquals(null, RoomListView().about(RoomCategory.ALWAYS))
+        assertNotNull(RoomListView().toggle(RoomCategory.ALWAYS).about(RoomCategory.ALWAYS))
     }
 
-    @Test fun nameGoesBothWaysWithoutTitles() {
-        val a = RoomListView()
-        assertEquals(listOf("Admin", "altar", "Blood", "Fairy", "Layers", "Museum", "Trinity", "Water Board"), a.names())
-        assertEquals(a.names().reversed(), a.copy(down = true).names())
-        assertEquals(listOf<String?>(null), a.titles())
+    @Test fun nameGoesBothWaysWithoutTitlesInOneCategory() {
+        assertEquals(listOf("Admin", "altar", "Layers", "Museum", "Trinity"), classic.names())
+        assertEquals(classic.names().reversed(), classic.copy(down = true).names())
+        assertEquals(listOf<String?>(null), classic.titles())
     }
 
-    @Test fun sizeIsCutInTitledPartsInTheAskedOrder() {
-        val v = RoomListView(RoomSort.SIZE)
-        assertEquals(listOf<String?>("1x1 §8(5)", "1x4 §8(1)", "L §8(1)", "2x2 §8(1)"), v.titles())
+    @Test fun twoCategoriesAreCutByTypeWhateverTheOrder() {
+        val types = listOf<String?>("Classic §8(5)", "Puzzle §8(1)", "Always Present §8(2)")
+        for (s in RoomSort.entries) assertEquals(types, RoomListView(s).titles(), s.name)
+        assertEquals(types.reversed(), RoomListView(RoomSort.TYPE, down = true).titles())
+        assertEquals(types, RoomListView(down = true).titles())
+        // the order goes inside each part
+        assertEquals(listOf("Trinity", "Museum", "Layers", "altar", "Admin", "Water Board", "Fairy", "Blood"), RoomListView(down = true).names())
+        assertEquals(listOf("Museum", "altar", "Layers"), RoomListView(RoomSort.SIZE, down = true).names().take(3))
+        assertEquals(listOf<String?>("Classic §8(5)", "Always Present §8(2)"), RoomListView().toggle(RoomCategory.PUZZLE).titles())
+    }
+
+    @Test fun sizeIsCutInTitledPartsInOneCategory() {
+        val v = classic.copy(sort = RoomSort.SIZE)
+        assertEquals(listOf<String?>("1x1 §8(2)", "1x4 §8(1)", "L §8(1)", "2x2 §8(1)"), v.titles())
         assertEquals(v.titles().reversed(), v.copy(down = true).titles())
         assertEquals("Admin", v.names().first())
     }
 
-    @Test fun typeIsCutByCategoryAndKeepsNamesInOrder() {
-        val v = RoomListView(RoomSort.TYPE)
-        assertEquals(listOf<String?>("Classic §8(5)", "Puzzle §8(1)", "Always Present §8(2)"), v.titles())
-        assertEquals(listOf("Blood", "Fairy"), v.copy(down = true).names().take(2))
-    }
-
-    @Test fun routesAndSecretsAreNotCut() {
-        assertEquals(listOf("Museum", "Layers"), RoomListView(RoomSort.ROUTES, down = true).names().take(2))
-        assertEquals(listOf("altar", "Layers", "Museum", "Trinity"), RoomListView(RoomSort.SECRETS, down = true).names().take(4))
-        assertEquals(listOf<String?>(null), RoomListView(RoomSort.SECRETS).titles())
+    @Test fun routesAndSecretsAreNotCutInOneCategory() {
+        assertEquals(listOf("Museum", "Layers"), classic.copy(sort = RoomSort.ROUTES, down = true).names().take(2))
+        assertEquals(listOf("altar", "Layers", "Museum", "Trinity"), classic.copy(sort = RoomSort.SECRETS, down = true).names().take(4))
+        assertEquals(listOf<String?>(null), classic.copy(sort = RoomSort.SECRETS).titles())
     }
 
     @Test fun filtersAddUp() {
@@ -64,15 +70,31 @@ class RoomListViewTest {
         assertEquals(6, RoomListView(routes = RouteFilter.WITHOUT).names().size)
     }
 
-    @Test fun aSubTagNarrowsItsCategoryOnly() {
-        val classic = RoomListView().toggle(RoomCategory.PUZZLE).toggle(RoomCategory.CLASSIC)
-        assertEquals(6, classic.names().size)
-        val one = classic.toggle(RoomTag.L)
-        assertEquals(listOf("altar", "Water Board"), one.names())
-        assertEquals(listOf("altar", "Museum", "Water Board"), one.toggle(RoomTag.S2X2).names())
-        // none left: all of it again
-        assertEquals(classic.tags, one.toggle(RoomTag.L).tags)
-        assertEquals(setOf(RoomTag.PUZZLE), one.toggle(RoomCategory.CLASSIC).tags)
+    @Test fun leftClickTakesOutAndPutsBack() {
+        val all = RoomListView()
+        assertEquals(false, "Museum" in all.toggle(RoomTag.S2X2).names())
+        assertEquals(all, all.toggle(RoomTag.S2X2).toggle(RoomTag.S2X2))
+        assertEquals(listOf("Water Board", "Blood", "Fairy"), all.toggle(RoomCategory.CLASSIC).names())
+        assertEquals(all, all.toggle(RoomCategory.CLASSIC).toggle(RoomCategory.CLASSIC))
+        // the last one out: everything again
+        assertEquals(all, all.only(RoomTag.L).toggle(RoomTag.L))
+        assertEquals(all, classic.toggle(RoomCategory.CLASSIC))
+    }
+
+    @Test fun rightClickLeavesOnlyItThenEverythingAgain() {
+        assertEquals(listOf("altar"), RoomListView().only(RoomTag.L).names())
+        assertEquals(RoomListView(), RoomListView().only(RoomTag.L).only(RoomTag.L))
+        assertEquals(setOf(RoomTag.PUZZLE), classic.only(RoomCategory.PUZZLE).tags)
+        assertEquals(RoomListView(), classic.only(RoomCategory.CLASSIC))
+    }
+
+    @Test fun aPartFoldsAndOpensWithoutLosingItsRooms() {
+        val v = RoomListView().fold("Classic")
+        assertEquals(setOf("Classic"), v.closed)
+        assertEquals(RoomListView().names(), v.names())
+        assertEquals("Classic", v.sections(rooms).first().key)
+        assertEquals(v, RoomListView.read(v.save()))
+        assertEquals(RoomListView(), v.fold("Classic"))
     }
 
     @Test fun itIsKeptAndOldOrBrokenSavesStillOpen() {
@@ -82,6 +104,6 @@ class RoomListViewTest {
         assertEquals(RoomListView(), RoomListView.read(""))
         assertEquals(RoomListView(tags = setOf(RoomTag.L)), RoomListView.read("OLD;up;GONE;;L,NOPE"))
         // the setting refuses a longer text
-        assertEquals(true, RoomListView(RoomSort.SECRETS, true, RoomTag.entries.toSet(), RouteFilter.WITHOUT, true).save().length <= 256)
+        assertEquals(true, RoomListView(RoomSort.SECRETS, true, RoomTag.entries.drop(1).toSet(), RouteFilter.WITHOUT, true, RoomCategory.entries.map { it.label }.toSet() + RoomListView.SIZES + "Other").save().length <= 256)
     }
 }
