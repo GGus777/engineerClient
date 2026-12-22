@@ -5,7 +5,7 @@ import com.engineerclient.index
 import com.engineerclient.EngineerClient
 import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.roomeditor.RoomEditorModule
-import com.engineerclient.roomeditor.RoomListScreen
+import com.engineerclient.gui.EngineerScreen
 import com.engineerclient.roomeditor.RoomScreen
 import com.engineerclient.EngineerClient.mc
 import com.adm.clickgui.settings.impl.BooleanSetting
@@ -28,6 +28,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.TitleScreen
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen
 import net.minecraft.network.chat.Component
 import com.mojang.blaze3d.platform.InputConstants
 
@@ -277,23 +278,23 @@ object P3Sim : Module(
         ClientTickEvents.START_CLIENT_TICK.register {
             // separate safely: ADM drift breaking bridge must not stop party hello/roster
             EngineerClient.safely("p3sim bridge") { bridge() }
+            EngineerClient.safely("p3sim exit") {
+                val screen = mc.gui.screen()
+                if (exit.tick(mc.level, inSim, screen is TitleScreen || screen is JoinMultiplayerScreen)) mc.gui.setScreen(EngineerScreen(screen as? TitleScreen ?: TitleScreen()))
+            }
             EngineerClient.safely("p3sim client items") { SimItems.clientTick() }
             EngineerClient.safely("p3sim party client") { PartyClient.tick() }
             EngineerClient.safely("p3sim ghost guard") { GhostGuard.clientTick() }
         }
         ScreenEvents.AFTER_INIT.register { _, screen, w, _ ->
-            if (screen is TitleScreen) EngineerClient.safely("ads title button") {
+            if (screen is TitleScreen) EngineerClient.safely("engineer client title button") {
                 val widgets = Screens.getWidgets(screen)
                 fun key(b: Button) = (b.message.contents as? net.minecraft.network.chat.contents.TranslatableContents)?.key
                 val buttons = widgets.filterIsInstance<Button>()
                 val single = buttons.firstOrNull { key(it) == "menu.singleplayer" }
-                val ads = Button.builder(Component.literal(FULL_NAME)) { SimWorld.open() }.let {
+                widgets.add(Button.builder(Component.literal("Engineer Client")) { mc.gui.setScreen(EngineerScreen(screen)) }.let {
                     if (single != null) it.bounds(single.x, single.y - single.height - 4, single.width, single.height) else it.bounds(w - 164, 4, 160, 16)
-                }.build()
-                widgets.add(ads)
-                val roomX = if (single != null) ads.x + ads.width + 4 else ads.x - 74
-                widgets.add(Button.builder(Component.literal("Room Editor")) { mc.gui.setScreen(RoomListScreen(screen)) }
-                    .bounds(roomX, ads.y, minOf(70, w - 4 - roomX), ads.height).build())
+                }.build())
                 val realms = buttons.firstOrNull { key(it) == "menu.online" } ?: return@safely
                 widgets.remove(realms)
                 widgets.add(Button.builder(Component.literal("Join Hypixel")) { com.engineerclient.misc.RandomStuff.joinHypixel(screen) }
@@ -343,6 +344,7 @@ object P3Sim : Module(
 
     fun openMenu() = mc.gui.setScreen(RoomEditor.plan?.let { RoomScreen(it.name, null) } ?: SimRestartScreen())
 
+    private val exit = SimExit()
     private var bridged = false
 
     // tells ADM: F7 boss, 5-party -> ADM dungeon features work in sim. ADM clears on world load -> set every tick

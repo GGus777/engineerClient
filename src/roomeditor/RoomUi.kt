@@ -16,7 +16,7 @@ import net.minecraft.network.chat.Component
 import kotlin.math.max
 import kotlin.math.min
 
-// Shared by the room list and a room's page: window, buttons (what is drawn is what can be clicked), photo, room as on the dungeon map.
+// Shared by the Engineer Client menu, the room list and a room's page: window, buttons (what is drawn is what can be clicked), photo, room as on the dungeon map.
 abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(Component.literal(title)) {
     private class Hit(val x: Int, val y: Int, val w: Int, val h: Int, val click: (right: Boolean) -> Unit)
 
@@ -108,7 +108,11 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
     protected fun fit(t: String, w: Int): String = if (font.width(t) <= w) t else font.plainSubstrByWidth(t, w - font.width("...")) + "..."
 
     protected fun photo(g: GuiGraphicsExtractor, pack: RoomPack, design: RoomDesign, x: Int, y: Int, w: Int, h: Int) {
-        val i = RoomImages.of(pack, design) ?: return g.centeredText(font, "§8...", x + w / 2, y + h / 2 - 4, -1)
+        picture(g, RoomImages.of(pack, design), x, y, w, h)
+    }
+
+    protected fun picture(g: GuiGraphicsExtractor, i: RoomImages.Image?, x: Int, y: Int, w: Int, h: Int) {
+        if (i == null) return g.centeredText(font, "§8...", x + w / 2, y + h / 2 - 4, -1)
         val k = min(w.toFloat() / i.w, h.toFloat() / i.h)
         val dw = (i.w * k).toInt(); val dh = (i.h * k).toInt()
         g.blit(RenderPipelines.GUI_TEXTURED, i.id, x + (w - dw) / 2, y + (h - dh) / 2, 0f, 0f, dw, dh, dw, dh)
@@ -175,7 +179,8 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
 
     override fun removed() {
         super.removed()
-        mc.execute { if (mc.gui.screen() !is RoomUi) RoomImages.clear() }
+        // not execute, which runs at once: this is still the screen then
+        mc.schedule { if (mc.gui.screen() !is RoomUi) RoomImages.clear() }
     }
 
     protected companion object {
