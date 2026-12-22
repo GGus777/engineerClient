@@ -2,6 +2,9 @@ package com.adm.features.impl.dungeon.dungeonwaypoints
 
 import com.engineerclient.dungeon.BossWaypoints
 import com.engineerclient.hud.EngineerHudCache
+import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RoomListScreen
+import com.engineerclient.roomeditor.RouteView
 import com.github.stivais.commodore.parsers.CommandParsable
 import com.mojang.blaze3d.platform.InputConstants
 import com.adm.clickgui.settings.RenderableSetting.Companion.withDependency
@@ -33,9 +36,17 @@ object DungeonWaypoints : Module(
     val hideWhenDone by BooleanSetting("Hide In Green Rooms", false, desc = "Hides a room's waypoints once its checkmark is green.")
     val numberEtherwarps by BooleanSetting("Number Etherwarps", false, desc = "Labels etherwarp waypoints with their order in the room.")
 
+    val hideLong by BooleanSetting("Hide Long Secrets", false, desc = "Hides the waypoints marked long (/ads step long while looking at one).")
+    private val roomEditor by ActionSetting("Room Editor & Routes", desc = "Every room with its routes and which door shows which. Opens a room in a singleplayer world to place steps in.") {
+        mc.gui.setScreen(RoomListScreen(mc.gui.screen()))
+    }
+
+    // the Room Editor has its own edit and test modes
+    val editing: Boolean get() = if (RoomEditor.active) RoomEditor.editing else allowEdits
+
     private val editorHud by HUD("Editor HUD", "Shows information about the waypoint you're placing or looking at.", false) {
         EditorHud.draw(this, it)
-    }.withStateHash { EngineerHudCache.tickWhile(allowEdits && DungeonUtils.currentRoom != null) }
+    }.withStateHash { EngineerHudCache.tickWhile(editing && DungeonUtils.currentRoom != null) }
 
     private val settingsDropDown by DropdownSetting("Next Waypoint Settings", desc = "Shows settings for the next waypoint you place.")
     var waypointType by SelectorSetting("Waypoint Type", WaypointType.NONE, desc = "The type of waypoint you want to place.").withDependency { settingsDropDown }
@@ -53,7 +64,7 @@ object DungeonWaypoints : Module(
     private var presetSecret by ColorSetting("Secret Color", Colors.MINECRAFT_BLUE, true, "Color for cyclable preset 3.").withDependency { editModeSettings }
     private var presetEtherwarp by ColorSetting("Etherwarp Color", Colors.MINECRAFT_GOLD, true, "Color for cyclable preset 4.").withDependency { editModeSettings }
     private var cycleWaypointType by KeybindSetting("Cycle Waypoint", InputConstants.UNKNOWN, "Keybind to cycle the waypoint type.").withDependency { editModeSettings }
-        .onPress { if (allowEdits) cycleType() }
+        .onPress { if (editing) cycleType() }
 
     var selectedPackIds by ListSetting("Selected Waypoint Packs", mutableListOf<String>())
     var editPackId by StringSetting("Edit Waypoint Pack", "", length = 256, desc = "", placeholder = "").hide()
@@ -94,7 +105,9 @@ object DungeonWaypoints : Module(
             if (!WaypointStore.loaded) WaypointStore.reloadIfChanged()
             WaypointStore.clearClicks()
             SecretWaypoints.forgetEtherwarp()
+            RouteView.clear()
         }
+        on<RoomEnterEvent> { RouteView.onEnter(room) }
 
         on<LocationChangeEvent> { if (DungeonUtils.inDungeons) WaypointStore.reloadIfChanged() }
 
@@ -103,7 +116,7 @@ object DungeonWaypoints : Module(
         on<InputEvent> { WaypointEditor.onInput(this) }
     }
 
-    private fun cycleType() {
+    internal fun cycleType() {
         val next = WaypointType.entries[(waypointType.ordinal + 1) % WaypointType.entries.size]
         waypointType = next
         color = when (next) {
@@ -125,6 +138,9 @@ object DungeonWaypoints : Module(
         val blockPos: BlockPos, val color: Color, val filled: Boolean,
         val depth: Boolean, val aabb: AABB, val title: String? = null,
         var type: WaypointType? = null, @Transient var isClicked: Boolean = false,
+        // RouteRules. All null (= not written) without routes. order = step from 1; entries = RoomVariant keys the route is for; fallback = the route of every other variant.
+        val route: String? = null, val order: Int? = null, val entries: List<String>? = null, val fallback: Boolean? = null,
+        val long: Boolean? = null,
     ) {
         inline val isSecret: Boolean get() = type == WaypointType.SECRET
     }

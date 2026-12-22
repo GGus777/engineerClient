@@ -2,6 +2,8 @@ package com.engineerclient.p3sim
 
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
+import com.engineerclient.roomeditor.RoomBuild
+import com.engineerclient.roomeditor.RoomEditor
 import net.minecraft.SharedConstants
 import net.minecraft.client.gui.screens.GenericMessageScreen
 import net.minecraft.client.gui.screens.TitleScreen
@@ -40,11 +42,13 @@ object SimWorld {
         java.lang.Long.toHexString(crc.value) + "-" + WORLD_VERSION
     }
 
-    fun open() {
+    // room = the Room Editor's, null = the boss
+    fun open(room: RoomBuild? = null) {
         mc.execute {
             if (P3Sim.inSim) return@execute
             if (mc.level != null) mc.disconnectFromWorld(Component.literal("Opening ADS"))
             opening = true
+            RoomEditor.prepare(room)
             try { openOrCreate() } catch (t: Throwable) { failed("open", t) }
         }
     }
@@ -64,12 +68,13 @@ object SimWorld {
         }
     }
 
-    fun rebuild() {
+    fun rebuild(room: RoomBuild? = RoomEditor.current()) {
         mc.execute {
             // party world is host's: only host rebuilds
             if (P3Sim.inSim && !P3Sim.localSim) { mc.player?.sendSystemMessage(Component.literal("§8[§6ADS§8] §7Only the host can rebuild the world.")); return@execute }
             if (mc.level != null) mc.disconnectFromWorld(Component.literal("Rebuilding ADS"))
             opening = true
+            RoomEditor.prepare(room)
             try {
                 mc.levelSource.createAccess(NAME).use { it.deleteLevel() }
                 create()
@@ -78,7 +83,7 @@ object SimWorld {
     }
 
     private fun create() {
-        mc.gui.setScreen(GenericMessageScreen(Component.literal("Building the F7 boss...")))
+        mc.gui.setScreen(GenericMessageScreen(Component.literal(if (RoomEditor.preparing) "Building the room..." else "Building the F7 boss...")))
         // Hypixel sky: 0..255, no sky light. Pack write failed -> vanilla overworld.
         val envPack = installEnvPack()
         val dataConfiguration = if (!envPack) WorldDataConfiguration.DEFAULT
@@ -114,6 +119,7 @@ object SimWorld {
     private fun failed(what: String, t: Throwable) {
         EngineerClient.logger.error("[ec] p3sim $what failed", t)
         opening = false
+        RoomEditor.prepare(null)
         mc.gui.setScreen(TitleScreen())
     }
 

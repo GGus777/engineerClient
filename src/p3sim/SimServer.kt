@@ -1,6 +1,7 @@
 package com.engineerclient.p3sim
 
 import com.engineerclient.EngineerClient
+import com.engineerclient.roomeditor.RoomEditor
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
@@ -51,7 +52,7 @@ object SimServer {
     fun register() {
         AdsServer.register()
         ServerLifecycleEvents.SERVER_STARTING.register { s ->
-            if (isSim(s)) { server = s; EngineerClient.logger.info("[p3sim] sim server starting") }
+            if (isSim(s)) { RoomEditor.begin(); server = s; EngineerClient.logger.info("[p3sim] sim server starting") }
             SimWorld.opening = false
         }
         ServerLifecycleEvents.SERVER_STARTED.register { s ->
@@ -73,6 +74,7 @@ object SimServer {
         ServerLifecycleEvents.SERVER_STOPPED.register { s ->
             if (s !== server) return@register
             server = null
+            RoomEditor.end()
             Arena.unload()
             LagRuntime.reset()
         }

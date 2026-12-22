@@ -60,6 +60,11 @@ object DungeonWaypointConfig {
                 context.deserialize(o["aabb"], AABB::class.java),
                 o["title"]?.asString?.ifBlank { null },
                 kind,
+                route = o["route"]?.asString?.ifBlank { null },
+                order = o["order"]?.asInt,
+                entries = o["entries"]?.asJsonArray?.map { it.asString }?.ifEmpty { null },
+                fallback = o["fallback"]?.asBoolean?.takeIf { it },
+                long = o["long"]?.asBoolean?.takeIf { it },
             )
         }
     }

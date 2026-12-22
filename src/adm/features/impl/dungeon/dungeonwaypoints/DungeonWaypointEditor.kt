@@ -22,6 +22,9 @@ import com.engineerclient.render.overlay.BoxBatchKeys
 import com.engineerclient.render.overlay.OverlayKeys
 import com.engineerclient.render.overlay.OverlayLayer
 import com.engineerclient.render.overlay.OverlayOwner
+import com.engineerclient.p3sim.SimItems
+import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RouteView
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
@@ -32,6 +35,8 @@ import net.minecraft.world.phys.Vec3
 internal object WaypointView {
     private var room: DungeonRoom? = null
     private var builtRevision = -1
+    private var builtRoute: String? = null
+    private var builtLong = false
     private var shown: List<DungeonWaypoint> = emptyList()
 
     // retained room waypoint boxes: rebuilt when the shown list (identity) or global depth changes
@@ -50,17 +55,25 @@ internal object WaypointView {
 
     fun visible(room: DungeonRoom): List<DungeonWaypoint> {
         val revision = WaypointStore.revision
-        if (room === this.room && revision == builtRevision) return shown
+        val route = RouteView.routeOf(room)
+        val noLong = hidesLong()
+        if (room === this.room && revision == builtRevision && route == builtRoute && noLong == builtLong) return shown
+        builtRoute = route
+        builtLong = noLong
         this.room = room
         builtRevision = revision
         val source = WaypointStore.roomWaypoints(room)
         // set: same waypoint in two packs drawn once
         val set = LinkedHashSet<DungeonWaypoint>()
-        source?.mapTo(set) { it.copy(blockPos = room.getRealCoords(it.blockPos), aabb = room.getRealAABB(it.aabb)) }
+        source?.forEach { if (RouteRules.shows(it, route) && !(noLong && it.long == true)) set += it.copy(blockPos = room.getRealCoords(it.blockPos), aabb = room.getRealAABB(it.aabb)) }
         room.waypoints = set
         shown = if (set.isEmpty()) emptyList() else set.toList()
         return shown
     }
+
+    private fun hidesLong() = DungeonWaypoints.hideLong && !RoomEditor.active
+
+    fun shows(room: DungeonRoom, w: DungeonWaypoint): Boolean = RouteRules.shows(w, RouteView.routeOf(room)) && !(hidesLong() && w.long == true)
 
     fun render(event: RenderExtractEvent) {
         val room = DungeonUtils.currentRoom ?: return
@@ -76,7 +89,7 @@ internal object WaypointView {
             if (labelsFor !== list || labelScale != scale || labelNumbered != numbered) fillLabels(list, scale, numbered)
             for (i in 0 until labelCount) event.drawText(labelText[i]!!, labelPos[i]!!, scale, labelDepth[i])
         }
-        if (DungeonWaypoints.allowEdits) WaypointEditor.drawCursor(event)
+        if (DungeonWaypoints.editing) WaypointEditor.drawCursor(event)
     }
 
     private fun fillBoxes(boxes: BoxBatch, list: List<DungeonWaypoint>, noDepth: Boolean) {
@@ -101,7 +114,7 @@ internal object WaypointView {
         var warp = 0
         for (w in list) {
             if (w.type == WaypointType.ETHERWARP) warp++
-            val title = if (numbered && w.type == WaypointType.ETHERWARP) w.title?.let { "§6$warp §r$it" } ?: "§6$warp" else w.title ?: continue
+            val title = if (w.order != null) w.title?.let { "§b${w.order} §r$it" } ?: "§b${w.order}" else if (numbered && w.type == WaypointType.ETHERWARP) w.title?.let { "§6$warp §r$it" } ?: "§6$warp" else w.title ?: continue
             if (w.isClicked) continue
             labelText[n] = title
             labelPos[n] = w.blockPos.center.add(0.0, 0.1 * scale, 0.0)
@@ -139,9 +152,17 @@ internal object WaypointEditor {
 
     fun onInput(event: InputEvent) {
         val key = event.key
+        if (RoomEditor.editing && key.value == InputConstants.MOUSE_BUTTON_MIDDLE && key.type == InputConstants.Type.MOUSE && mc.gui.screen() == null) {
+            event.cancel()
+            DungeonWaypoints.cycleType()
+            return
+        }
         if (key.value != InputConstants.MOUSE_BUTTON_RIGHT || key.type != InputConstants.Type.MOUSE || mc.gui.screen() != null) return
-        SecretWaypoints.aimEtherwarp()
-        if (!DungeonWaypoints.allowEdits) return
+        if (RoomEditor.editing) {
+            if (mc.player?.mainHandItem?.let { SimItems.isSlot9(it) } == true) return
+            event.cancel()
+        } else SecretWaypoints.aimEtherwarp()
+        if (!DungeonWaypoints.editing) return
         val room = DungeonUtils.currentRoom ?: return
         val pos = target() ?: return
         val rel = room.getRelativeCoords(pos)
@@ -151,21 +172,27 @@ internal object WaypointEditor {
             modMessage("§eThat waypoint belongs to another active pack. Switch edit packs to change it.")
             return
         }
+        val name = room.data?.name ?: return
+        val route = RouteView.routeOf(room)
+        // hidden routes may have a step on this block too
+        val old = own.filter { it.blockPos == rel && WaypointView.shows(room, it) }.maxByOrNull { if (it.route != null) 1 else 0 }
         if (DungeonWaypoints.allowTextEdit && mc.player?.isCrouching == true) {
             val box = room.getRelativeAABB(boxAt(pos))
             mc.gui.setScreen(TextPromptScreen("Waypoint Name") { text ->
-                own.removeIf { it.blockPos == rel }
-                own.add(newWaypoint(rel, box, text))
+                val at = own.indexOfFirst { it === old }
+                val made = newWaypoint(rel, box, text)
+                if (old != null && at >= 0) own[at] = made.copy(route = old.route, order = old.order, entries = old.entries, fallback = old.fallback, long = old.long)
+                else RoomEditor.addStep(name, own, made, route)
                 devMessage("Added waypoint with $text at $rel")
                 WaypointStore.roomEdited(room)
                 mc.gui.setScreen(null)
             })
             return
         }
-        if (own.removeIf { it.blockPos == rel }) {
+        if (old != null && RouteRules.remove(own, old)) {
             devMessage("Removed waypoint at $rel")
         } else {
-            own.add(newWaypoint(rel, room.getRelativeAABB(boxAt(pos))))
+            RoomEditor.addStep(name, own, newWaypoint(rel, room.getRelativeAABB(boxAt(pos))), route)
             devMessage("Added waypoint at $rel")
         }
         WaypointStore.roomEdited(room)

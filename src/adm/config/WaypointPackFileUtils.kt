@@ -66,7 +66,16 @@ object WaypointPackFileUtils {
     }
 
     internal fun saveLater(name: String, waypoints: Map<String, List<DungeonWaypoint>>) {
-        AdmMod.scope.launch(io) { write(name, waypoints) }
+        AdmMod.scope.launch(io) { if (backup(name)) write(name, waypoints) }
+    }
+
+    // the pack as it was before the day's first edit, in backups/
+    private fun backup(name: String): Boolean {
+        val f = file(name)
+        val to = File(folder, "backups/$name-${java.time.LocalDate.now()}.json")
+        if (!f.exists() || to.exists()) return true
+        return runCatching { to.parentFile.mkdirs(); Files.copy(f.toPath(), to.toPath()) }
+            .onFailure { it.printStackTrace(); modMessage("§cPack '$name' could not be backed up, so your edit was not saved.") }.isSuccess
     }
 
     suspend fun create(name: String): Boolean = withContext(io) {

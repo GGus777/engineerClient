@@ -38,17 +38,21 @@ object HotbarLayout {
         s
     }
 
-    private fun partKey(p3: Boolean) = if (p3) "P3" else "P12"
+    // the Room Editor keeps a hotbar of its own
+    private fun partKey(p3: Boolean) = if (room) "ROOM" else if (p3) "P3" else "P12"
+    private val room get() = com.engineerclient.roomeditor.RoomEditor.active
     private fun key(p3: Boolean) = "${partKey(p3)}/${P3Sim.myClass.name}"
     private fun skillKey(p3: Boolean) = "${P3Plan.skillName()}/${key(p3)}"
     private fun isSkillKey(k: String, p3: Boolean) = k.endsWith("/" + key(p3)) && k.count { it == '/' } == 2
 
-    private fun savedLayout(p3: Boolean): Layout? = saved().roles?.let { it[key(p3)] ?: it[skillKey(p3)] } ?: if (p3) saved().p3 else saved().p12
+    private fun savedLayout(p3: Boolean): Layout? = saved().roles?.let { it[key(p3)] ?: it[skillKey(p3)] } ?: if (room) null else if (p3) saved().p3 else saved().p12
     private fun layout(p3: Boolean): Layout? = savedLayout(p3) ?: lives()[key(p3)]
 
     fun worn(p3: Boolean): Loadouts.Worn? {
         val s = savedLayout(p3)
         if (s != null) return s.worn ?: saved().worn
+        // no gear chosen in the Room Editor yet: what you wear for P3
+        if (room) (saved().roles?.get("P3/${P3Sim.myClass.name}") ?: lives()["P3/${P3Sim.myClass.name}"])?.worn?.let { return it }
         return lives()[key(p3)]?.worn
     }
 
@@ -131,7 +135,7 @@ object HotbarLayout {
         return "§7${part(p3)} hotbar back to the ${if (has(p3)) "one saved for every class" else "default"}"
     }
 
-    private fun part(p3: Boolean) = (if (p3) "P3" else "P1/P2") + " " + Roles.label(P3Sim.myClass)
+    private fun part(p3: Boolean) = (if (room) "Room Editor" else if (p3) "P3" else "P1/P2") + " " + Roles.label(P3Sim.myClass)
 
     private fun write(s: Saved) {
         cache[owner()] = s

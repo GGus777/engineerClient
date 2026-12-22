@@ -948,8 +948,11 @@ object SimItems {
         inv.clearContent()
         val bar = listOf(if (p3) SUPERBOOM else HYPERION, BONZO, TERMINATOR, DUNGEONBREAKER, PET_ROD, LEAP, JERRY, CLOAK, MENU)
         // 9: spare mask (Masks.equip, Real Masks).
-        val extras = listOf(10 to (if (p3) HYPERION else SUPERBOOM), 11 to AOTV, 12 to SPIRIT_BOW, 13 to PEARLS, 14 to MOSQUITO, 15 to LAST_BREATH, 16 to EXPLOSIVE_BOW)
-        val (items, held) = HotbarLayout.arrange(bar.mapIndexed { i, s -> i to s } + extras, p3)
+        val roomBar = listOf(HYPERION, AOTV, TERMINATOR, DUNGEONBREAKER, SUPERBOOM, PEARLS, BONZO, LEAP, MENU)
+        val roomExtras = listOf(10 to PET_ROD, 11 to JERRY, 12 to SPIRIT_BOW, 13 to CLOAK)
+        val room = com.engineerclient.roomeditor.RoomEditor.active
+        val extras = if (room) roomExtras else listOf(10 to (if (p3) HYPERION else SUPERBOOM), 11 to AOTV, 12 to SPIRIT_BOW, 13 to PEARLS, 14 to MOSQUITO, 15 to LAST_BREATH, 16 to EXPLOSIVE_BOW)
+        val (items, held) = HotbarLayout.arrange((if (room) roomBar else bar).mapIndexed { i, s -> i to s } + extras, p3)
         items.forEach { (slot, s) -> inv.setItem(slot, s) }
         Loadouts.applySaved(p, p3)  // gear+pet as left/saved, else Maxor + mask
         if (!start && P3Sim.phoenix != pet) { P3Sim.setPhoenix(pet); Fight.applySpeed(p) }
@@ -989,7 +992,8 @@ object SimItems {
             val id = idOf(stack) ?: return@register InteractionResult.PASS
             if (simClient(level)) {
                 // Menu opens client side; all else server's.
-                if (id == "SKYBLOCK_MENU") { mc.execute { mc.gui.setScreen(SimRestartScreen()) }; return@register InteractionResult.FAIL }
+                if (id == "SKYBLOCK_MENU") { mc.execute { P3Sim.openMenu() }; return@register InteractionResult.FAIL }
+                if (com.engineerclient.roomeditor.RoomEditor.editing) return@register InteractionResult.FAIL // the click placed a step
                 return@register InteractionResult.PASS
             }
             if (!simServer(level) || player !is ServerPlayer) return@register InteractionResult.PASS
@@ -1005,7 +1009,8 @@ object SimItems {
             if (hand != InteractionHand.MAIN_HAND) return@register InteractionResult.PASS
             val id = idOf(player.getItemInHand(hand))
             if (simClient(level)) {
-                if (id == "SKYBLOCK_MENU") { mc.execute { mc.gui.setScreen(SimRestartScreen()) }; return@register InteractionResult.FAIL }
+                if (id == "SKYBLOCK_MENU") { mc.execute { P3Sim.openMenu() }; return@register InteractionResult.FAIL }
+                if (com.engineerclient.roomeditor.RoomEditor.editing) return@register InteractionResult.FAIL // the click placed a step
                 return@register InteractionResult.PASS
             }
             if (!simServer(level) || player !is ServerPlayer) return@register InteractionResult.PASS

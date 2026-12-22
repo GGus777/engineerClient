@@ -3,6 +3,9 @@ package com.engineerclient.p3sim
 import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.index
 import com.engineerclient.EngineerClient
+import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RoomListScreen
+import com.engineerclient.roomeditor.RoomScreen
 import com.engineerclient.EngineerClient.mc
 import com.adm.clickgui.settings.impl.BooleanSetting
 import com.adm.clickgui.settings.impl.KeybindSetting
@@ -45,6 +48,7 @@ object P3Sim : Module(
     val practiceKey by KeybindSetting("Practice Restart Keybind", InputConstants.UNKNOWN, "In the sim: starts your practice (the menu's Practice tab) again. A left click with the Infinileap does too.").onPress {
         if (inSim) SimActions.send("practiceRestart")
     }
+    val roomTestKey = +KeybindSetting("Room Editor Test Keybind", InputConstants.KEY_R, "In the Room Editor (/ads room): switches between editing (flying, clicks place steps) and trying the route in survival from the door.").onPress { RoomEditor.toggleTest() }
     enum class ClassOption { HEALER, BERSERK, ARCHER, TANK, MAGE }
     enum class DeathTickOption { OFF, WARN, MASKS }
     enum class TerminalOption { RANDOM, ORDER, PANES, RUBIX, STARTS_WITH, SELECT, MELODY }
@@ -53,6 +57,8 @@ object P3Sim : Module(
     // objects not delegates: sim menu changes them
     val classS = +SelectorSetting("Your Class", ClassOption.ARCHER, desc = "Your dungeon class (ADM's party list and leap menu). The four bots are the other classes. What you do in P3 is the menu's Plan tab.")
     val speedS = +NumberSetting("Speed", 500, 100..750, 10, desc = "Your Skyblock speed without Black Cat. Black Cat adds 100 (and 100 to the speed cap), so 450 is 550 with it out, as in recorded P3 starts (1.55 blocks a tick sprinting); Phoenix out has no Black Cat bonus.")
+    val roomMobs = +BooleanSetting("Room Editor Mobs", false, desc = "Room Editor: the room's usual mobs, standing still where one real run had them.")
+    val roomAllDoors = +BooleanSetting("Room Editor All Doors", true, desc = "Room Editor: opens every door of the room, not only the one you come in by.")
     val botsS = +BooleanSetting("Party Bots", true, desc = "The rest of the party's terminals, levers, devices and gates are always done at the plan's times; on, four bots show it (a late one is put on its job). Off: nobody's shown, the plan still runs.")
     val deathTicksS = +SelectorSetting("Death Ticks", DeathTickOption.MASKS, desc = "Goldor's death tick (every 60 ticks, hits anyone in a section ahead): Warn only says so; Masks uses your Spirit Mask, Bonzo's Mask and Phoenix as Hypixel does, and with none left you die (back to the section's start).")
     val terminalS = +SelectorSetting("Terminals", TerminalOption.RANDOM, desc = "Every terminal as this type, or random as on Hypixel.")
@@ -248,6 +254,16 @@ object P3Sim : Module(
                 })
                 cmd.then(ClientCommands.literal("stop").executes { SimActions.send("stop"); 1 })
                 cmd.then(ClientCommands.literal("rebuild").executes { SimWorld.rebuild(); 1 })
+                cmd.then(ClientCommands.literal("room").executes { mc.execute { mc.gui.setScreen(RoomListScreen(null)) }; 1 }
+                    .then(ClientCommands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.greedyString()).executes { ctx ->
+                        val asked = com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "name")
+                        val pack = com.engineerclient.dungeon.SecretWaypoints.pack
+                        val name = pack?.designs?.firstOrNull { it.name.equals(asked, true) } ?: pack?.designs?.firstOrNull { it.name.contains(asked, true) }
+                        mc.execute { mc.gui.setScreen(if (name == null) RoomListScreen(null) else RoomScreen(name.name, null)) }; 1
+                    }))
+                val step = ClientCommands.literal("step")
+                for (e in RoomEditor.StepEdit.entries) step.then(ClientCommands.literal(e.name.lowercase()).executes { RoomEditor.editStep(e); 1 })
+                cmd.then(step)
                 dispatcher.register(cmd)
             }
             dispatcher.register(ClientCommands.literal("pos").executes { pos(); 1 })
@@ -288,7 +304,7 @@ object P3Sim : Module(
                 fun key(b: Button) = (b.message.contents as? net.minecraft.network.chat.contents.TranslatableContents)?.key
                 val lan = buttons.firstOrNull { key(it) in LAN_KEYS }
                 val quit = buttons.firstOrNull { key(it) in QUIT_KEYS } ?: buttons.maxByOrNull { it.y }
-                val main = Button.builder(Component.literal("§6$NAME Menu")) { mc.gui.setScreen(SimRestartScreen()) }
+                val main = Button.builder(Component.literal("§6$NAME Menu")) { openMenu() }
                 val b = when {
                     lan != null -> { widgets.remove(lan); main.bounds(lan.x, lan.y, lan.width, lan.height) }
                     quit != null -> main.bounds(quit.x, quit.y + quit.height + 4, quit.width, 20)
@@ -319,8 +335,10 @@ object P3Sim : Module(
     }
 
     fun openMenuOrSim() {
-        if (inSim) mc.execute { mc.gui.setScreen(SimRestartScreen()) } else SimWorld.open()
+        if (inSim) mc.execute { openMenu() } else SimWorld.open()
     }
+
+    fun openMenu() = mc.gui.setScreen(RoomEditor.plan?.let { RoomScreen(it.name, null) } ?: SimRestartScreen())
 
     private var bridged = false
 
@@ -336,7 +354,7 @@ object P3Sim : Module(
         val me = mc.player?.name?.string ?: return
         setArea(Island.Dungeon)
         DungeonListener.floor = Floor.F7
-        DungeonListener.inBoss = true
+        DungeonListener.inBoss = !RoomEditor.active
         // party as sim server sent it (players+bots, leap order); server lists not readable from this thread
         val sent = PartyClient.team.takeIf { PartyClient.me != null && it.isNotEmpty() } ?: return
         val names = sent.joinToString { "${it.name}/${it.clazz}" }

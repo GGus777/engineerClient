@@ -186,6 +186,7 @@ object Fight {
             }
             return
         }
+        if (com.engineerclient.roomeditor.RoomEditor.active) { com.engineerclient.roomeditor.RoomEditor.join(player); return }
         lobby(player)
     }
 
@@ -279,6 +280,7 @@ object Fight {
     fun start(what: Start, practice: Boolean = false) = Sim.asPlayer(null) { startAll(what, practice) }
 
     private fun startAll(what: Start, practice: Boolean) {
+        if (com.engineerclient.roomeditor.RoomEditor.active) { Sim.note("That needs the boss: §fBack To ADS§7 in the Room Editor's menu."); return }
         if (Sim.players().isEmpty()) return
         if (!practice) Practice.exit()
         lastStart = what
@@ -384,6 +386,7 @@ object Fight {
             h.addLast(now to pl.position())
             while (h.size > 40) h.removeFirst()
         }
+        EngineerClient.safely("room editor") { com.engineerclient.roomeditor.RoomEditor.tick() }
         EngineerClient.safely("p3sim party") { PartyServer.tick() }
         // each isolated: one throw must not freeze the phase tick
         EngineerClient.safely("p3sim blocks") { Blocks.tick() }

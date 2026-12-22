@@ -74,6 +74,6 @@ object RegionEdits {
         }
     }
 
-    fun build(rooms: List<RoomInstance>, doors: Map<Slot, DoorKind>, seed: Long = 0L): List<Edit> =
-        markerRemovals(rooms) + secretRemovals(rooms) + fairyMarkers(rooms) + fixedHooks(rooms) + gapWalls(rooms) + DoorPlanner.plan(rooms, doors, seed)
+    fun build(rooms: List<RoomInstance>, doors: Map<Slot, DoorKind>, seed: Long = 0L, keepSecrets: Boolean = false): List<Edit> =
+        markerRemovals(rooms) + (if (keepSecrets) emptyList() else secretRemovals(rooms)) + fairyMarkers(rooms) + fixedHooks(rooms) + gapWalls(rooms) + DoorPlanner.plan(rooms, doors, seed)
 }

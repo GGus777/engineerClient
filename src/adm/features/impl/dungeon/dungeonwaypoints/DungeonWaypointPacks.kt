@@ -28,14 +28,17 @@ internal object WaypointStore {
     fun roomWaypoints(room: DungeonRoom): List<DungeonWaypoint>? = merged[room.data?.name ?: return null]
 
     fun editable(room: DungeonRoom): MutableList<DungeonWaypoint>? {
-        val name = room.data?.name ?: return null
-        return packs.getOrPut(DungeonWaypoints.editPackId) { LinkedHashMap() }.getOrPut(name) { ArrayList() }
+        return editable(room.data?.name ?: return null)
     }
+
+    // null until the edit pack is read: a save before that would replace the file with this one room
+    fun editable(name: String): MutableList<DungeonWaypoint>? = if (!loaded) null else packs[DungeonWaypoints.editPackId]?.getOrPut(name) { ArrayList() }
 
     fun waypointCount(packId: String): Int = packs[packId]?.values?.sumOf { it.size } ?: -1
 
-    fun roomEdited(room: DungeonRoom) {
-        val name = room.data?.name ?: return
+    fun roomEdited(room: DungeonRoom) { roomEdited(room.data?.name ?: return) }
+
+    fun roomEdited(name: String) {
         val list = ArrayList<DungeonWaypoint>()
         for (id in DungeonWaypoints.selectedPackIds) packs[id]?.get(name)?.let { list.addAll(it) }
         for (waypoint in list) waypoint.isClicked = false

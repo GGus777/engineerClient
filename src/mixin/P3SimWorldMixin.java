@@ -2,6 +2,7 @@ package com.engineerclient.mixin;
 
 import com.engineerclient.p3sim.Arena;
 import com.engineerclient.p3sim.SimServer;
+import com.engineerclient.roomeditor.RoomEditor;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.StructureManager;
@@ -27,6 +28,8 @@ public class P3SimWorldMixin {
     @Inject(method = "buildTerrain", at = @At("HEAD"))
     private void ec$arena(ChunkAccess chunk, Blender blender, RandomState random, StructureManager structures, BiomeManager biomes,
                           WorldGenRegion region, Set<Holder<Biome>> possibleBiomes, CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
-        if (SimServer.INSTANCE.getServer() != null) Arena.INSTANCE.fill(chunk);
+        if (SimServer.INSTANCE.getServer() == null) return;
+        Arena.INSTANCE.fill(chunk);
+        RoomEditor.fill(chunk);
     }
 }

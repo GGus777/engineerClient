@@ -37,7 +37,7 @@ internal object EditorHud {
 
     fun draw(graphics: GuiGraphicsExtractor, example: Boolean): Pair<Int, Int> {
         if (example) return graphics.panel(PLACING, exampleText, Colors.MINECRAFT_RED)
-        if (!DungeonWaypoints.allowEdits) return 0 to 0
+        if (!DungeonWaypoints.editing) return 0 to 0
         val room = DungeonUtils.currentRoom ?: return 0 to 0
         val pos = WaypointEditor.target() ?: return 0 to 0
         val hovered = WaypointView.visible(room).firstOrNull { it.blockPos == pos }
