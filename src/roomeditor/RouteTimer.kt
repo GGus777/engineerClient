@@ -52,6 +52,8 @@ object RouteTimer {
         if (!t.started || t.run.ended) return
         val at = ms(t, System.nanoTime())
         t.run.ends(at, settling(t, at))
+        // no answer yet: no time either
+        for (i in t.steps.indices) if (unsettled(t, i, at)) t.run.set(i, null)
         record(t)
     }
 
@@ -90,7 +92,8 @@ object RouteTimer {
     }
 
     // your client breaks a block at once, the server may say no a ping later
-    private fun settling(t: Try, now: Int) = t.steps.indices.any { i -> t.steps[i].type == WaypointType.BREAK && t.run.reached(i)?.let { now - it < t.key.ping + REFUSAL } == true }
+    fun unsettled(t: Try, i: Int, now: Int) = t.steps[i].type == WaypointType.BREAK && t.run.reached(i)?.let { now - it < t.key.ping + REFUSAL } == true
+    private fun settling(t: Try, now: Int) = t.steps.indices.any { unsettled(t, it, now) }
 
     private fun ms(t: Try, at: Long) = ((at - t.began) / 1_000_000).toInt().coerceAtLeast(0)
 

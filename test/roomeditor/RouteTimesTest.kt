@@ -198,6 +198,15 @@ class RouteTimesTest {
         assertTrue("RouteTimer.forget()" in src.substringAfter("private fun forgetRun()").substringBefore("override fun"))
     }
 
+    @Test fun onlyABreakJustMadeMayStillBeRefused() {
+        val l = route(ETHERWARP, BREAK)
+        val t = RouteTimer.Try(key.copy(ping = 100), "A", l, RouteRun(2, 0), null)
+        t.run.set(0, 1000); t.run.set(1, 1000)
+        assertEquals(listOf(false, true), l.indices.map { RouteTimer.unsettled(t, it, 1499) })
+        assertFalse(RouteTimer.unsettled(t, 1, 1500))
+        assertTrue("if (unsettled(t, i, at)) t.run.set(i, null)" in java.io.File("src/roomeditor/RouteTimer.kt").readText().substringAfter("fun stop()").substringBefore("record(t)"))
+    }
+
     // found in the game: a toggleable HUD is off until it is switched on
     @Test fun theSplitsHudStartsOn() {
         val src = java.io.File("src/adm/features/impl/dungeon/dungeonwaypoints/DungeonWaypoints.kt").readText()
