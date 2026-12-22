@@ -6,6 +6,7 @@ import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
 import com.engineerclient.misc.DiskWrites
+import com.engineerclient.p3sim.P3Sim
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.renderpearl.api.buffers.GpuBuffer
 import net.minecraft.world.effect.MobEffects
@@ -21,6 +22,8 @@ import javax.imageio.ImageIO
 object RoomPhotos {
     const val W = 640
     const val H = 360
+    // no room: the ADS arena, for the Engineer Client menu
+    const val ADS = "ADS"
     // ticks in the room before a photo: its chunks are drawn by then
     private const val SETTLE = 10
     private const val VIEW = 9.0
@@ -44,7 +47,7 @@ object RoomPhotos {
     fun retake(name: String) { wanted = name }
 
     fun tick() {
-        val name = if (DungeonWaypoints.roomPhotos && DungeonUtils.inClear) DungeonUtils.currentRoom?.data?.name else null
+        val name = if (!DungeonWaypoints.roomPhotos) null else if (P3Sim.localSim && !RoomEditor.active) ADS else if (DungeonUtils.inClear) DungeonUtils.currentRoom?.data?.name else null
         if (name != room) { room = name; ticks = 0 }
         if (name == null || key(name) in have || ++ticks < SETTLE || wanted != null) return
         if (clearView()) wanted = name

@@ -72,7 +72,7 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         val half = (LEFT_W - 4) / 2
         var y = winY + winH - 10 - BUTTON_H
         button(g, "All Rooms", x, y, half) { mc.gui.setScreen(previous as? RoomListScreen ?: RoomListScreen(previous)) }
-        if (RoomEditor.active) button(g, "Leave", x + half + 4, y, half, "Closes the editor's world, back to the title screen.") { SimWorld.leave() }
+        if (RoomEditor.active) button(g, "Leave", x + half + 4, y, half, "Closes the editor's world, back to the Engineer Client menu.") { SimWorld.leave() }
         y -= BUTTON_H + 4
         button(g, "Mobs: ${onOff(RoomEditorModule.mobs.value)}", x, y, half, "The room's usual mobs, standing still where one real run had them.") { RoomEditor.toggleMobs() }
         button(g, "All Doors: ${onOff(RoomEditorModule.allDoors.value)}", x + half + 4, y, half, "On: every door of the room is open. Off: only the one you come in by. Counts from the next time a room is opened.") { RoomEditorModule.allDoors.value = !RoomEditorModule.allDoors.value }

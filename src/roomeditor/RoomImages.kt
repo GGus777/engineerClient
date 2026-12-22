@@ -18,12 +18,21 @@ object RoomImages {
     private val asked = HashSet<String>()
 
     fun of(pack: RoomPack, design: RoomDesign): Image? {
-        ready[design.id]?.let { return it }
-        if (!asked.add(design.id)) return null
-        CompletableFuture.supplyAsync { RoomPhotos.file(design.name)?.let { f -> runCatching { RoomPhotos.read(f) }.getOrNull() } ?: drawn(pack, design) }.whenComplete { p, t ->
+        return get(design.id) { taken(design.name) ?: drawn(pack, design) }
+    }
+
+    // a photo only, nothing drawn in its place
+    fun photo(name: String): Image? = get("photo:$name") { taken(name) }
+
+    private fun taken(name: String): RoomPicture? = RoomPhotos.file(name)?.let { f -> runCatching { RoomPhotos.read(f) }.getOrNull() }
+
+    private fun get(key: String, make: () -> RoomPicture?): Image? {
+        ready[key]?.let { return it }
+        if (!asked.add(key)) return null
+        CompletableFuture.supplyAsync(make).whenComplete { p, t ->
             mc.execute {
-                if (p == null) EngineerClient.logger.warn("[ROOMEDITOR][NO_PHOTO] design=${design.id}", t)
-                else if (design.id in asked) ready[design.id] = upload(design.id, p)
+                if (p == null) EngineerClient.logger.warn("[ROOMEDITOR][NO_PHOTO] key=$key", t)
+                else if (key in asked) ready[key] = upload(key, p)
                 while (ready.size > MAX) drop(ready.keys.first())
             }
         }
