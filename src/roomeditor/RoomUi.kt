@@ -179,7 +179,8 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
 
     override fun removed() {
         super.removed()
-        mc.execute { if (mc.gui.screen() !is RoomUi) RoomImages.clear() }
+        // not execute, which runs at once: this is still the screen then
+        mc.schedule { if (mc.gui.screen() !is RoomUi) RoomImages.clear() }
     }
 
     protected companion object {

@@ -28,6 +28,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.TitleScreen
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen
 import net.minecraft.network.chat.Component
 import com.mojang.blaze3d.platform.InputConstants
 
@@ -279,7 +280,7 @@ object P3Sim : Module(
             EngineerClient.safely("p3sim bridge") { bridge() }
             EngineerClient.safely("p3sim exit") {
                 val screen = mc.gui.screen()
-                if (exit.tick(mc.level != null, inSim, screen is TitleScreen)) mc.gui.setScreen(EngineerScreen(screen))
+                if (exit.tick(mc.level, inSim, screen is TitleScreen || screen is JoinMultiplayerScreen)) mc.gui.setScreen(EngineerScreen(screen as? TitleScreen ?: TitleScreen()))
             }
             EngineerClient.safely("p3sim client items") { SimItems.clientTick() }
             EngineerClient.safely("p3sim party client") { PartyClient.tick() }
