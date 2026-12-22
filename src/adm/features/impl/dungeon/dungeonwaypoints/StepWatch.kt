@@ -16,27 +16,30 @@ import java.util.IdentityHashMap
 // Highlight Next Step: follows you along the routes of the room you are in. Only reads what the client has. Client thread.
 internal object StepWatch {
     // left = the steps still to do, from the next one on
-    private class Watch(val way: RouteProgress, val left: List<Spot>, val undone: List<Spot>)
+    private class Watch(val way: RouteProgress, val left: List<Spot>, val undone: List<Spot>, val steps: List<DungeonWaypoint>)
 
     private var room: DungeonRoom? = null
     private var source: List<List<DungeonWaypoint>>? = null
     private var revision = -1
     private var watches: List<Watch> = emptyList()
     private val blasts = IdentityHashMap<DungeonWaypoint, Blast>()
+    // when each block step went: the server may put the block back
+    private val broke = IdentityHashMap<DungeonWaypoint, Long>()
     private var green = false
 
     private var quietUntil = 0L
     private var heldAt: Vec3? = null
 
-    fun clear() { room = null; source = null; watches = emptyList(); blasts.clear(); heldAt = null }
+    fun clear() { room = null; source = null; watches = emptyList(); blasts.clear(); broke.clear(); heldAt = null }
 
     // the start of a try: you are about to be put at the door
     fun quiet() { quietUntil = System.currentTimeMillis() + 1000; heldAt = null }
+    fun isQuiet() = System.currentTimeMillis() < quietUntil
     // gone back by hand: the step you stand on doesn't count until you leave
     fun hold() { heldAt = mc.player?.position() }
 
     private fun held(feet: Vec3): Boolean {
-        if (System.currentTimeMillis() < quietUntil) return true
+        if (isQuiet()) return true
         val at = heldAt ?: return false
         if (at.distanceTo(feet) <= 3.0) return true
         heldAt = null
@@ -49,12 +52,12 @@ internal object StepWatch {
         val lists = WaypointView.source(now)
         val rev = WaypointStore.revision
         if (now === room && lists === source && rev == revision) return true
-        if (now !== room) { blasts.clear(); green = false }
+        if (now !== room) { blasts.clear(); broke.clear(); green = false }
         room = now; source = lists; revision = rev
         watches = WaypointView.ways(now).mapNotNull { (way, list) ->
             val undone = way.undone(list).map { Spot(it, now.getRealCoords(it.blockPos), now.getRealAABB(it.aabb).move(now.getRealCoords(it.blockPos))) }
             val next = way.next(list) ?: return@mapNotNull null
-            Watch(way, undone.dropWhile { it.w !== next }, undone)
+            Watch(way, undone.dropWhile { it.w !== next }, undone, NextStep.steps(list))
         }
         return true
     }
@@ -63,7 +66,6 @@ internal object StepWatch {
         if (!look()) return
         val feet = mc.player?.position() ?: return
         val here = room ?: return
-        for (watch in watches) for (s in watch.left) if (StepSignals.distance(s, feet) <= StepSignals.SEEN) watch.way.seen += s.w
         if (!held(feet)) {
             arrive(feet)
             blockGone(feet)
@@ -71,7 +73,12 @@ internal object StepWatch {
         // every secret is found, whatever we missed
         if (here.checkmark == MapCheckmark.GREEN && !green) {
             green = true
-            for (w in WaypointView.active(here)) if (w.isSecret && !w.isClicked) { w.isClicked = true; done(here, w, false, "green") }
+            val shown = WaypointView.active(here)
+            for (w in shown) if (w.isSecret && !w.isClicked) {
+                w.isClicked = true
+                for (l in WaypointRules.linked(shown, w)) l.isClicked = true
+                done(here, w, false, "green")
+            }
         }
     }
 
@@ -80,6 +87,7 @@ internal object StepWatch {
         if (!look() || held(feet)) return
         val here = room ?: return
         for (watch in watches) {
+            for (s in watch.left) if (StepSignals.distance(s, feet) <= StepSignals.SEEN) watch.way.seen += s.w
             val s = StepSignals.arrived(watch.left, feet) { it in watch.way.seen } ?: continue
             if (StepSignals.isWarp(s.w)) s.w.isClicked = true
             done(here, s.w, true, "place")
@@ -97,18 +105,39 @@ internal object StepWatch {
     }
 
     fun onBlock(pos: BlockPos, old: BlockState, updated: BlockState) {
-        if (watches.isEmpty() || old.isAir || !updated.isAir || !mc.isSameThread) return
+        if (watches.isEmpty() || old.isAir == updated.isAir || !mc.isSameThread) return
         if (!look()) return
+        if (old.isAir) return cameBack(pos)
         val feet = mc.player?.position() ?: return
         val here = room ?: return
         if (held(feet)) return
         for (watch in watches) for (s in watch.undone) {
+            if (!StepSignals.counts(s.w, watch.left.firstOrNull()?.w, watch.steps)) continue
             val gone = when {
                 s.w.type == WaypointType.BREAK -> pos == s.pos
                 StepSignals.isBlast(s.w) -> blasts.getOrPut(s.w) { Blast() }.gone(s.pos, pos, System.currentTimeMillis())
                 else -> false
             }
-            if (gone) done(here, s.w, near(s, feet), "block")
+            if (!gone) continue
+            if (s.w.type == WaypointType.BREAK) broke[s.w] = System.currentTimeMillis()
+            done(here, s.w, near(s, feet), "block")
+        }
+    }
+
+    // your client breaks it at once, the server may refuse. The Dungeonbreaker's own blocks come back later than that
+    private fun cameBack(pos: BlockPos) {
+        if (broke.isEmpty()) return
+        val here = room ?: return
+        val name = here.data?.name ?: return
+        val rel = here.getRelativeCoords(pos)
+        val it = broke.entries.iterator()
+        while (it.hasNext()) {
+            val (w, at) = it.next()
+            if (w.blockPos != rel) continue
+            it.remove()
+            if (System.currentTimeMillis() - at > 5000) continue
+            NextStep.refused(name, w)
+            WaypointStore.changed()
         }
     }
 

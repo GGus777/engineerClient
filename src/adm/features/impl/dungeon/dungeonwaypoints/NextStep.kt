@@ -113,14 +113,14 @@ class RouteProgress(val route: String?, private val hits: List<NextStep.Hit>, pr
 
     // only one waypoint is marked where several packs have the same one
     private fun same(steps: List<DungeonWaypoint>, w: DungeonWaypoint, hit: DungeonWaypoint) =
-        w === hit || w.type == hit.type && w.blockPos == hit.blockPos && steps.none { it === hit }
+        w === hit || w.type == hit.type && w.blockPos == hit.blockPos && steps.none { it === hit } && steps.first { it.type == hit.type && it.blockPos == hit.blockPos } === w
 
     // a step reached since then ends the going back, up to it
     private fun sync(list: List<DungeonWaypoint>, steps: List<DungeonWaypoint>) {
         while (read < hits.size) {
             val done = hits[read++]
             val hit = done.w
-            if (back.isEmpty()) continue
+            if (back.isEmpty() || done.refused) continue
             val at = steps.indexOfFirst { same(steps, it, hit) }
             for (i in (if (done.passes) 0 else at.coerceAtLeast(0))..at) back.remove(steps[i])
             for (w in WaypointRules.linked(list, hit)) back.remove(w)

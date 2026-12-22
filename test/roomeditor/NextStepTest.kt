@@ -49,6 +49,13 @@ class NextStepTest {
         assertEquals(listOf(Look.FADED, Look.FADED, Look.NEXT), looks(l))
     }
 
+    @Test fun anotherPacksStepIsTheFirstOnThatBlock() {
+        val l = arrayListOf<DungeonWaypoint>()
+        for (x in listOf(1, 2, 3, 1)) RouteRules.add(l, wp(x, TP), "A")
+        hits += NextStep.Hit(wp(1, TP))
+        assertEquals(2, next(l))
+    }
+
     @Test fun theOrderCountsNotTheList() {
         val l = route(ETHERWARP, CRYPT, SECRET)
         l.reverse()
