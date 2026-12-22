@@ -253,7 +253,7 @@ object RoomEditor {
     val preparing: Boolean get() = next != null
     fun begin() { build = next; next = null; phoenix = false; wornMask = 0; blocks = null; place = null; RoomEditorMobs.preload() }
     // route stays: when a room is opened from another, it is the new one's already
-    fun end() { insert = null; moving = null; build = null; testing = false; clip = false; start = null; blocks = null; place = null; RoomEditorMobs.forget() }
+    fun end() { insert = null; moving = null; build = null; testing = false; clip = false; start = null; blocks = null; place = null; RoomEditorMobs.forget(); RoomMechanics.forget() }
 
     @JvmStatic fun fill(chunk: ChunkAccess) { build?.fill(chunk) }
 
@@ -300,6 +300,7 @@ object RoomEditor {
         val level = SimServer.level ?: return
         val pack = SecretWaypoints.pack
         tries++
+        RoomMechanics.reset()
         if (blocks?.running != true) place = Place(p.position(), p.yRot, p.xRot)
         val tried = if (RoomEditorModule.testDoors.value || pack == null) room
             else RoomPlan.of(pack, room.plan.name, room.plan.variant, allDoors = false)?.let { RoomBuild(it, pack) } ?: room
@@ -313,6 +314,7 @@ object RoomEditor {
         val room = build ?: return
         val level = SimServer.level ?: return
         tries++
+        RoomMechanics.reset()
         val n = blocks?.end(now(level), put(level, room)) ?: 0
         SimItems.roomTry(false)
         place?.let { Sim.tp(p, it.pos.x, it.pos.y, it.pos.z, it.yaw, it.pitch) }
@@ -333,13 +335,6 @@ object RoomEditor {
         be.applyComponentsFromItemStack(head)
         be.setChanged()
         level.sendBlockUpdated(at, state, state, 3)
-    }
-
-    // Superboom on a crypt or a wall that can be blown up: those blocks, in the world. Server thread
-    fun blast(at: BlockPos): List<BlockPos> {
-        val room = plan?.instance ?: return emptyList()
-        val groups = (room.design.superboomWalls + room.design.crypts).map { g -> g.map { c -> room.placement.toWorld(c.x, c.y, c.z).let { BlockPos(it.x, it.y, it.z) } } }
-        return RoomBlast.group(groups, at)
     }
 
     fun tick() {

@@ -1,6 +1,8 @@
 package com.engineerclient.p3sim
 
 import com.engineerclient.EngineerClient
+import com.engineerclient.roomeditor.RoomCombat
+import com.engineerclient.roomeditor.RoomEditorModule
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvent
@@ -157,7 +159,7 @@ object Bows {
         if (from != at) {
             val block = level.clip(ClipContext(from, at, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner ?: Sim.player!!))
             val end = if (block.type == HitResult.Type.MISS) at else block.location
-            val boss = level.getEntitiesOfClass(LivingEntity::class.java, net.minecraft.world.phys.AABB(from, end).inflate(1.0)) { isBoss(it) }
+            val boss = level.getEntitiesOfClass(LivingEntity::class.java, net.minecraft.world.phys.AABB(from, end).inflate(1.0)) { isTarget(it) }
                 .filter { !immune(it) }
                 .mapNotNull { w -> w.boundingBox.inflate(0.3).clip(from, end).map { w to it }.orElse(null) }
                 .minByOrNull { it.second.distanceToSqr(from) }
@@ -189,7 +191,8 @@ object Bows {
     // Vanilla hurt window (invulnerableTime > 10). Sim boss withers never damaged -> never true for them; SimArrow rebound path generic.
     fun immune(e: Entity): Boolean = e is net.minecraft.world.entity.LivingEntity && e.invulnerableTime > 10
 
-    private fun isBoss(e: Entity) = e is WitherBoss && e.isAlive && e.entityTags().contains(Sim.TAG)
+    // also a Room Editor test's mobs
+    fun isTarget(e: Entity) = RoomCombat.has(e) || e is WitherBoss && e.isAlive && e.entityTags().contains(Sim.TAG)
 
     private fun hit(h: HitResult, onHit: ((HitResult) -> Unit)?) {
         when (h) {
@@ -198,6 +201,7 @@ object Bows {
             }
             is EntityHitResult -> {
                 Hydra.hit(Fight.serverTick)
+                (h.entity as? LivingEntity)?.let { if (RoomCombat.has(it)) RoomCombat.hurt(it, RoomEditorModule.termDamage.value.toDouble() * 1e6) }
                 sound(SoundEvents.ARROW_HIT_PLAYER, SoundSource.NEUTRAL, 1f, 0.8f)
             }
         }
@@ -266,7 +270,7 @@ class SimArrow(level: Level, x: Double, y: Double, z: Double, private val whenHi
     }
 
     override fun canHitEntity(entity: Entity): Boolean = removeAt < 0 && entity.isAlive &&
-        (entity is WitherBoss && entity.entityTags().contains(Sim.TAG))
+        Bows.isTarget(entity)
 
     override fun findHitEntities(from: Vec3, to: Vec3): Collection<EntityHitResult> =
         ProjectileUtil.getManyEntityHitResult(level(), this, from, to, boundingBox.expandTowards(deltaMovement).inflate(1.0), { canHitEntity(it) }, 0.3f, ClipContext.Block.COLLIDER, false, true)

@@ -47,6 +47,21 @@ object RegionEdits {
         }
     }
 
+    // levers the capture lacks (it was made after they were used, or without them): state per room rotation is the world's, not turned
+    // Last: a door side's patch clears some of them. before = the edits so far.
+    fun leverPlacements(rooms: List<RoomInstance>, before: List<Edit>, secrets: SecretPack = SecretPack.bundled): List<Edit> = buildList {
+        val edited = before.associate { Triple(it.x, it.y, it.z) to it.state }
+        for (r in rooms) for (l in secrets.design(r.design.id)?.levers.orEmpty()) {
+            val c = l.pos
+            if (!r.volume.contains(c.x, c.y, c.z)) continue
+            // tile centre column: room name (markerRemovals)
+            if (c.x % 32 == 15 && c.z % 32 == 15) continue
+            val w = r.placement.toWorld(c.x, c.y, c.z)
+            if ((edited[Triple(w.x, w.y, w.z)] ?: r.volume.stateAt(c.x, c.y, c.z)) != AIR) continue
+            add(Edit(w.x, w.y, w.z, l.worldStates[r.placement.quarterTurns.mod(4)]))
+        }
+    }
+
     // tripwire hooks w/ fixed WORLD facing regardless of turn (DR, 140 matched F7 runs); others turn with room. canonical cell -> facing.
     // evidence: Entrance_Closed 96/96 placements, 3 rots; Red_Green 8, 3; Ritual 13, 2; Purple_Flags 13, 2; Deathmite 26, 2
     val FIXED_HOOKS: Map<String, List<Pair<IntArray, String>>> = mapOf(
@@ -75,5 +90,5 @@ object RegionEdits {
     }
 
     fun build(rooms: List<RoomInstance>, doors: Map<Slot, DoorKind>, seed: Long = 0L, keepSecrets: Boolean = false): List<Edit> =
-        markerRemovals(rooms) + (if (keepSecrets) emptyList() else secretRemovals(rooms)) + fairyMarkers(rooms) + fixedHooks(rooms) + gapWalls(rooms) + DoorPlanner.plan(rooms, doors, seed)
+        (markerRemovals(rooms) + (if (keepSecrets) emptyList() else secretRemovals(rooms)) + fairyMarkers(rooms) + fixedHooks(rooms) + gapWalls(rooms) + DoorPlanner.plan(rooms, doors, seed)).let { if (keepSecrets) it + leverPlacements(rooms, it) else it }
 }

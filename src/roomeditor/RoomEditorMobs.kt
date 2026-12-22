@@ -39,6 +39,7 @@ import net.minecraft.world.entity.monster.zombie.Zombie
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.component.ResolvableProfile
 import net.minecraft.world.level.Level
+import net.minecraft.world.phys.Vec3
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import kotlin.math.abs
@@ -114,18 +115,28 @@ object RoomEditorMobs {
     fun clear() {
         spawned.forEach { it.discard() }
         spawned.clear()
+        RoomCombat.clear()
     }
 
     // the world they were in is gone
-    fun forget() { spawned.clear() }
+    fun forget() { spawned.clear(); RoomCombat.clear() }
+
+    // out of a blown-up crypt, whether the room's own mobs are shown or not
+    fun crypt(level: ServerLevel, at: Vec3) {
+        val arch = (if (pack.isDone) pack.join() else null)?.archetypes?.firstOrNull { it.id == "crypt_undead" }
+            ?: return EngineerClient.logger.warn("[ROOMEDITOR][CRYPT] no crypt mob: mobs still loading, or not in the pack")
+        add(level, arch, at)
+    }
 
     private fun add(level: ServerLevel, s: RoomMobPlan.Spot) {
-        val arch = s.arch
         val pos = BlockPos(s.x, s.y, s.z)
         // the pack only has the block: stand on a slab or carpet, not in it
         val shape = level.getBlockState(pos).getCollisionShape(level, pos)
         val top = if (shape.isEmpty) 0.0 else shape.max(Direction.Axis.Y)
-        val y = s.y + if (top < 1.0) top else 0.0
+        add(level, s.arch, Vec3(s.x + 0.5, s.y + if (top < 1.0) top else 0.0, s.z + 0.5))
+    }
+
+    private fun add(level: ServerLevel, arch: MobArchetype, at: Vec3) {
         val e = entity(level, arch)
         if (e is Mob) e.setNoAi(true)
         arch.equipment?.let { q ->
@@ -134,22 +145,24 @@ object RoomEditorMobs {
         }
         // Fels: "Dinnerbone" turns it upside down
         arch.bodyName?.let { e.setCustomName(Component.literal(it)) }
-        place(level, e, s, y)
-        val tag = arch.tag ?: return
+        place(level, e, at)
+        val tag = arch.tag ?: return RoomCombat.add(e, arch, null)
         // name on its own stand, as Hypixel
         val stand = ArmorStand(EntityTypes.ARMOR_STAND, level)
         stand.isInvisible = true
         Station.setMarker(stand)
-        stand.setCustomName(Sim.legacy(tag.head + tag.nameColor + (if (tag.bold) "§l" else "") + arch.name))
+        val hp = RoomCombat.health(arch)
+        MobTagText.of(arch, hp, hp)?.let { stand.setCustomName(Sim.legacy(it)) }
         stand.isCustomNameVisible = true
-        place(level, stand, s, y + tag.dy)
+        place(level, stand, at.add(0.0, tag.dy, 0.0))
+        RoomCombat.add(e, arch, stand)
     }
 
-    private fun place(level: ServerLevel, e: Entity, s: RoomMobPlan.Spot, y: Double) {
+    private fun place(level: ServerLevel, e: Entity, at: Vec3) {
         e.isSilent = true
         e.isPermanentlyInvulnerable = true
         e.setNoGravity(true)
-        e.snapTo(s.x + 0.5, y, s.z + 0.5, 0f, 0f)
+        e.snapTo(at.x, at.y, at.z, 0f, 0f)
         // tagged: the sim's own clean-up removes ones saved with the world
         e.addTag(Sim.TAG)
         level.addFreshEntity(e)

@@ -119,18 +119,22 @@ object Blocks {
         if (name == STRIP) conveyor = Conveyor(p.start + a.length + STRIP_PERIOD)
     }
 
+    // Invisible bat carrying a dropping block (core, room levers); caller moves it every tick.
+    fun carrier(x: Double, y: Double, z: Double): net.minecraft.world.entity.ambient.Bat {
+        val b = net.minecraft.world.entity.ambient.Bat(net.minecraft.world.entity.EntityTypes.BAT, Sim.level)
+        b.isSilent = true; b.isPermanentlyInvulnerable = true; b.isInvisible = true; b.addEffect(net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.INVISIBILITY, -1, 0, false, false))
+        b.setNoAi(true); b.setNoGravity(true)
+        b.snapTo(x, y, z, Random.nextFloat() * 360f, 0f)
+        return Sim.spawn(b)
+    }
+
     // Hypixel core opening: 35 invisible bats at x52-56 y114-120 z54.5 on open tick, each w/ gold block passenger (riding from next t). Hang 7t, drop 0.5/t, both removed 31t after spawn (nearly always). Block = CarriedBlock (never ticks/lands); bats keep invisibility effect.
     private fun coreBats() {
         val gold = B.GOLD_BLOCK.defaultBlockState()
         repeat(35) {
-            val b = net.minecraft.world.entity.ambient.Bat(net.minecraft.world.entity.EntityTypes.BAT, Sim.level)
-            b.isSilent = true; b.isPermanentlyInvulnerable = true; b.isInvisible = true; b.addEffect(net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.INVISIBILITY, -1, 0, false, false))
-            // Placed each tick below.
-            b.setNoAi(true); b.setNoGravity(true)
             val x = 52.0 + Random.nextDouble() * 4.0
             val y = 114.0 + Random.nextDouble() * 6.0
-            b.snapTo(x, y, 54.5, Random.nextFloat() * 360f, 0f)
-            Sim.spawn(b)
+            val b = carrier(x, y, 54.5)
             val block = CarriedBlock(Sim.level, gold)
             block.snapTo(x, y, 54.5, 0f, 0f)
             Sim.spawn(block)

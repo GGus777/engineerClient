@@ -34,6 +34,7 @@ object RoomEditorModule : Module(
     val speed = +NumberSetting("Speed", 500, 100..750, 10, desc = "Your Skyblock speed in a test, without Black Cat (which adds 100).")
     val ping = +NumberSetting("Simulated Ping", 0, 0..300, 10, unit = "ms", desc = "In a test: delays the answer to your items by this much, like playing on Hypixel with that ping. None while creating.")
     val mobs = +BooleanSetting("Mobs", false, desc = "In a test: the room's usual mobs, standing still where one real run had them.")
+    val termDamage = +NumberSetting("Terminator Damage", 2.0, 0.1..50.0, 0.1, unit = "M", desc = "In a test: what each Terminator arrow takes off a mob (F7 health). It depends on your class and gear: 2M is a guess. The Hyperion takes ~34M, as recorded.")
     val testDoors = +BooleanSetting("All Doors In Tests", false, desc = "In a test: opens every door of the room, not only the one you come in by. While creating they are all open.")
     // RoomListView: how the list of rooms was left
     val listView = +StringSetting("Room List View", "", length = 256, desc = "", placeholder = "").hide()

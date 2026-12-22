@@ -2,7 +2,9 @@ package com.engineerclient.p3sim
 
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
+import com.engineerclient.roomeditor.RoomCombat
 import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RoomMechanics
 import com.engineerclient.roomeditor.RoomTool
 import com.engineerclient.p3sim.ClearItems
 import com.google.common.collect.ImmutableMultimap
@@ -737,6 +739,13 @@ object SimItems {
 
     // Paper w/ Hypixel model: no BlockItem -> client never "places" (no place sound/swing/resend). Infinite; needs block target.
     val SUPERBOOM get() = item(Items.PAPER, "SUPERBOOM_TNT", Lore.SUPERBOOM_TNT_NAME, Lore.SUPERBOOM_TNT, glint = true).also { it.count = 64; hy(it, "uncategorized/superboom_tnt", "rare", unbreakable = false) }
+    // Hypixel's is a real TNT; paper here too, so the client never places it.
+    val INFINITYBOOM get() = item(Items.PAPER, INFINIBOOM, "§5Infinityboom TNT", listOf("§7Instantly breaks weak walls. Can be", "§7used to blow up Crypts in §cThe", "§cCatacombs §7and §5Crystal Hollows§7.", "", "§8Cooldown: §a2s", "", "§5§lEPIC"))
+        .also { hy(it, null, "epic", unbreakable = false); it.set(DataComponents.ITEM_MODEL, net.minecraft.resources.Identifier.parse("minecraft:tnt")) }
+    const val INFINIBOOM = "INFINITE_SUPERBOOM_TNT"
+    private val BOOMS = setOf("SUPERBOOM_TNT", INFINIBOOM)
+    private const val INFINIBOOM_COOLDOWN = 40
+    private var infiniboomReady by perPlayer { 0 }
     val HYPERION get() = item(Items.IRON_SWORD, "HYPERION", Lore.HYPERION_NAME, Lore.HYPERION, glint = true).also { hy(it, "uncategorized/hyperion", "mythic") }
     // Glyph + "Heroic" name, epic, fragged model, glint; lore stats from one real item.
     val BONZO get() = item(Items.BLAZE_ROD, "STARRED_BONZO_STAFF", "§5\uE068 Heroic Bonzo's Staff §6✪✪✪✪✪", listOf(
@@ -951,7 +960,7 @@ object SimItems {
         val bar = listOf(if (p3) SUPERBOOM else HYPERION, BONZO, TERMINATOR, DUNGEONBREAKER, PET_ROD, LEAP, JERRY, CLOAK, MENU)
         // 9: spare mask (Masks.equip, Real Masks).
         val roomBar = listOf(HYPERION, AOTV, TERMINATOR, DUNGEONBREAKER, SUPERBOOM, PEARLS, BONZO, LEAP, MENU)
-        val roomExtras = listOf(10 to PET_ROD, 11 to JERRY, 12 to SPIRIT_BOW, 13 to CLOAK)
+        val roomExtras = listOf(10 to PET_ROD, 11 to JERRY, 12 to SPIRIT_BOW, 13 to CLOAK, 14 to INFINITYBOOM)
         val room = RoomEditor.active
         val making = room && !RoomEditor.testing
         val extras = if (making) emptyList() else if (room) roomExtras else listOf(10 to (if (p3) HYPERION else SUPERBOOM), 11 to AOTV, 12 to SPIRIT_BOW, 13 to PEARLS, 14 to MOSQUITO, 15 to LAST_BREATH, 16 to EXPLOSIVE_BOW)
@@ -1101,7 +1110,7 @@ object SimItems {
         val mode = if (RoomEditor.active) ",${if (RoomEditor.permaBreak) 1 else 0}" else ""
         if (!again || held == "DUNGEONBREAKER") SimNet.send("hit", "${at.x},${at.y},${at.z},${face.ordinal},${if (again) 1 else 0}$mode")
         // Superboom: left click on gate blows it too.
-        if (held == "SUPERBOOM_TNT") return true
+        if (held in BOOMS) return true
         // Left click on lever credits it, no toggle. W/ breaker also reaches mining refusal ("digging there" in S4 device).
         if (lever && held != "DUNGEONBREAKER") return true
         if (held != "DUNGEONBREAKER") return false
@@ -1124,9 +1133,9 @@ object SimItems {
         if (p.position().distanceTo(Vec3.atCenterOf(at)) > 12.0) { if (held == "DUNGEONBREAKER") sendBack(); return }
         (Fight.phase as? GoldorPhase)?.let { ph -> if (ph.leverAt(at) != null || ph.devices.lights.isLever(at)) { if (!again) ph.devices.leftClick(at); if (held != "DUNGEONBREAKER") return } }
         // Same as its right click: gate blast.
-        if (held == "SUPERBOOM_TNT") {
+        if (held in BOOMS) {
             val of = RoomEditor.tries
-            if (!again) Fight.afterPing("superboom") { Fight.later(1, "superboom") { if (of == RoomEditor.tries) superboom(p, at, face) } }
+            if (!again) Fight.afterPing("superboom") { Fight.later(1, "superboom") { if (of == RoomEditor.tries) superboom(p, held!!, at, face) } }
             return
         }
         // Broken on hit arrival, before your later moves: never a block you already walked into.
@@ -1222,7 +1231,7 @@ object SimItems {
         p.fallDistance = 0.0
     }
 
-    fun reset() { itemTpAt.clear(); Mage.reset(); rapidLast = -1000; resetBreaker(); cloakUntil = 0; cloakReady = 0; vitality = 0; discardVeil(); lastHype = -100; lastCure = -1000; bonzoLast = -100; jerryTick = -1; leapReady = 0; pearlLeapReady = 0; volleyReady = 0; blockFired = null; quiverArrows = QUIVER_START; breakerHeld = null; Bows.reset() }
+    fun reset() { itemTpAt.clear(); infiniboomReady = 0; Mage.reset(); rapidLast = -1000; resetBreaker(); cloakUntil = 0; cloakReady = 0; vitality = 0; discardVeil(); lastHype = -100; lastCure = -1000; bonzoLast = -100; jerryTick = -1; leapReady = 0; pearlLeapReady = 0; volleyReady = 0; blockFired = null; quiverArrows = QUIVER_START; breakerHeld = null; Bows.reset() }
 
     fun resetShared() {
         arrows.clear(); lastMotion.clear(); lastPos.clear(); pendingMotion.clear()
@@ -1240,7 +1249,8 @@ object SimItems {
             "ASPECT_OF_THE_VOID" -> { val sneak = p.isShiftKeyDown; asClicked(p, "aotv") { if (sneak) etherwarp(p) else blink(p, 12) } }
             "HYPERION" -> { val cast = replayCast?.invoke(); asClicked(p, "hype") {
                 if (cast?.also { if (it) lastHype = Fight.serverTick } ?: hypeReady()) {
-                    // Boss never teleports a cast (clear's 10-block blink is rebuild's).
+                    // Boss never teleports a cast; a room does, then implodes where you land.
+                    if (RoomEditor.active) blink(p, 10)
                     implode(p)
                 }
             } }
@@ -1255,7 +1265,7 @@ object SimItems {
             in ClearItems.INERT -> inertItem(p, id)
             "HAUNT_ABILITY" -> openHaunt(p)
             // Air right click no-op: Hypixel needs block target.
-            "SUPERBOOM_TNT" -> {}
+            in BOOMS -> {}
             in Bows.SHORTBOWS -> Bows.click(p, id, left = false)
             // Main: cast lands 1t after use_item; stand, splash, abilities, Autopet line, bobber together.
             "PET_ROD" -> Fight.afterPing("pet rod") { Fight.later(1, "pet rod cast") { if (!p.isRemoved) castRod(p) } }
@@ -1295,22 +1305,22 @@ object SimItems {
         if (phase is GoldorPhase) {
             phase.leverAt(pos)?.let { st -> Fight.afterPing("lever") { phase.pullLever(st, Sim.me) }; return InteractionResult.SUCCESS }
             if (phase.devices.use(pos)) return InteractionResult.SUCCESS
-            if (id == "SUPERBOOM_TNT") {
-                Fight.afterPing("superboom") { Fight.later(1, "superboom") { superboom(p, pos, hitFace) } }
+            if (id != null && id in BOOMS) {
+                Fight.afterPing("superboom") { Fight.later(1, "superboom") { superboom(p, id, pos, hitFace) } }
                 // Paper (no BlockItem): client follows use_item_on w/ use_item, swallowed like staffs'.
                 blockFired = id to Fight.serverTick
                 return InteractionResult.SUCCESS
             }
         }
-        if (RoomEditor.active && id == "SUPERBOOM_TNT") {
+        if (RoomEditor.active && id != null && id in BOOMS) {
             val of = RoomEditor.tries
-            Fight.afterPing("superboom") { Fight.later(1, "superboom") { if (of == RoomEditor.tries) superboom(p, pos, hitFace) } }
+            Fight.afterPing("superboom") { Fight.later(1, "superboom") { if (of == RoomEditor.tries) superboom(p, id, pos, hitFace) } }
             blockFired = id to Fight.serverTick
             return InteractionResult.SUCCESS
         }
         val state = Sim.level.getBlockState(pos)
         // Stray lever before its section: vanilla toggle + click sound, no chat, no credit.
-        if (state.block is LeverBlock) { Fight.afterPing("lever") { vanillaLeverToggle(pos) }; return InteractionResult.SUCCESS }
+        if (state.block is LeverBlock) { val of = RoomEditor.tries; Fight.afterPing("lever") { if (of == RoomEditor.tries && !RoomMechanics.pull(pos)) vanillaLeverToggle(pos) }; return InteractionResult.SUCCESS }
         if (state.block is ButtonBlock) return InteractionResult.SUCCESS
         if (id == null) return InteractionResult.SUCCESS
         // Block takes click itself -> item no-op (DR clears, no use_item after: chest 5/5, hopper, crafting table, anvil, button 2/2, cauldron answered nothing;
@@ -1553,13 +1563,16 @@ object SimItems {
         if (Fight.phase is GoldorPhase) return
         val box = net.minecraft.world.phys.AABB(p.x - 6, p.eyeY - 6, p.z - 6, p.x + 6, p.eyeY + 7, p.z + 6)
         val n = Sim.level.getEntitiesOfClass(net.minecraft.world.entity.boss.wither.WitherBoss::class.java, box) { it.isAlive }.size
-        if (n == 0) return
+        val mobs = RoomCombat.within(box)
+        if (n + mobs.size == 0) return
         // Hit ding: experience_orb.pickup 1.0/1.492 on TP t.
         Sim.sound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1f, 1.492f, p.position(), net.minecraft.sounds.SoundSource.PLAYERS)
         // Exact line: "§7Your Implosion hit §r§c1 §r§7enemy for §r§c32,710,591.3 §r§7damage."; whole numbers w/o ".0".
-        val dmg = (1..n).sumOf { IMPLOSION_DAMAGE * (0.9 + Random.nextDouble() * 0.25) }
+        val hits = List(n + mobs.size) { IMPLOSION_DAMAGE * (0.9 + Random.nextDouble() * 0.25) }
+        mobs.forEachIndexed { i, m -> RoomCombat.hurt(m, hits[i]) }
+        val dmg = hits.sum()
         val shown = "%,.1f".format(java.util.Locale.ROOT, dmg).removeSuffix(".0")
-        Sim.chat("§7Your Implosion hit §r§c$n §r§7${if (n == 1) "enemy" else "enemies"} for §r§c$shown §r§7damage.")
+        Sim.chat("§7Your Implosion hit §r§c${hits.size} §r§7${if (hits.size == 1) "enemy" else "enemies"} for §r§c$shown §r§7damage.")
     }
 
     // SET motion (as Hypixel), sent at end of this Fight.tick (burst t): hurtMarked would wait for next tracker t. Multiple pushes/t -> 1 packet w/ last.
@@ -1892,11 +1905,17 @@ object SimItems {
         Fight.later(6, "pet bobber gone") { hook.discard(); stand.discard() }
     }
 
-    private fun superboom(p: ServerPlayer, on: BlockPos?, face: net.minecraft.core.Direction) {
-        if (RoomEditor.active) return roomBoom(on ?: return, face)
+    private fun superboom(p: ServerPlayer, id: String, on: BlockPos?, face: net.minecraft.core.Direction) {
+        if (on == null) return
+        if (id == INFINIBOOM) {
+            val now = Fight.serverTick
+            if (now < infiniboomReady) { Sim.chat("§cThis ability is on cooldown for ${(infiniboomReady - now + 19) / 20}s."); return }
+            infiniboomReady = now + INFINIBOOM_COOLDOWN
+        }
+        if (RoomEditor.active) return roomBoom(on, face)
         val phase = Fight.phase as? GoldorPhase ?: return
         // Infinite; no gate/explosion w/o block target. Blows gate used on (or near look within 5) once its section started.
-        val at = on?.let { Vec3.atCenterOf(it) } ?: return
+        val at = Vec3.atCenterOf(on)
         boomFx(Vec3.atCenterOf(on.relative(face)))
         val gate = phase.gateNear(at, 1.5)
         if (gate > 0) phase.blowGate(gate, Sim.me)
@@ -1905,7 +1924,7 @@ object SimItems {
     // Room Editor: a crypt or weak wall goes at once, back with the next try
     private fun roomBoom(on: BlockPos, face: net.minecraft.core.Direction) {
         boomFx(Vec3.atCenterOf(on.relative(face)))
-        for (pos in RoomEditor.blast(on)) if (!Sim.level.getBlockState(pos).isAir) Blocks.set(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState())
+        RoomMechanics.boom(on)
     }
 
     private fun boomFx(at: Vec3) {
