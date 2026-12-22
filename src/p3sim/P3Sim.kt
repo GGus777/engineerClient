@@ -48,7 +48,7 @@ object P3Sim : Module(
     val practiceKey by KeybindSetting("Practice Restart Keybind", InputConstants.UNKNOWN, "In the sim: starts your practice (the menu's Practice tab) again. A left click with the Infinileap does too.").onPress {
         if (inSim) SimActions.send("practiceRestart")
     }
-    val roomTestKey = +KeybindSetting("Room Editor Test Keybind", InputConstants.KEY_R, "In the Room Editor (/ads room): switches between editing (flying, clicks place steps) and trying the route in survival from the door.").onPress { RoomEditor.toggleTest() }
+    val roomTestKey = +KeybindSetting("Room Editor Test Keybind", InputConstants.KEY_M, "In the Room Editor (/ads room): switches between editing (flying, clicks place steps) and trying the route in survival from the door.").onPress { RoomEditor.toggleTest() }
     enum class ClassOption { HEALER, BERSERK, ARCHER, TANK, MAGE }
     enum class DeathTickOption { OFF, WARN, MASKS }
     enum class TerminalOption { RANDOM, ORDER, PANES, RUBIX, STARTS_WITH, SELECT, MELODY }

@@ -4,6 +4,7 @@ import com.adm.AdmMod.mc
 import com.adm.features.impl.dungeon.map.roomTypeColor
 import com.adm.features.impl.dungeon.map.tile.RoomData
 import com.adm.features.impl.dungeon.map.tile.RoomType
+import com.adm.features.impl.render.ClickGUIModule
 import com.engineerclient.dungeonpack.pack.rooms.RoomDesign
 import com.engineerclient.dungeonpack.pack.rooms.RoomPack
 import com.mojang.blaze3d.platform.InputConstants
@@ -31,6 +32,17 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
     protected var mouseY = 0
     private var tip: String? = null
 
+    // EC's Click GUI Size, less on a screen too small for the window. width and height are in it too
+    private var zoom = 1f
+
+    override fun init() {
+        val w = mc.window.guiScaledWidth; val h = mc.window.guiScaledHeight
+        zoom = min(ClickGUIModule.clickGuiScale / mc.window.guiScale, min(w / 620f, h / 340f))
+        width = (w / zoom).toInt(); height = (h / zoom).toInt()
+    }
+
+    private fun local(e: MouseButtonEvent) = MouseButtonEvent(e.x() / zoom, e.y() / zoom, e.buttonInfo())
+
     protected val winW get() = min(640, width - 16)
     protected val winH get() = min(350, height - 16)
     protected val winX get() = (width - winW) / 2
@@ -39,6 +51,13 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
     protected abstract fun draw(g: GuiGraphicsExtractor)
 
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
+        graphics.pose().pushMatrix()
+        graphics.pose().scale(zoom, zoom)
+        drawAll(graphics, (mouseX / zoom).toInt(), (mouseY / zoom).toInt(), a)
+        graphics.pose().popMatrix()
+    }
+
+    private fun drawAll(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, a: Float) {
         hits.clear()
         tip = null
         this.mouseX = mouseX; this.mouseY = mouseY
@@ -132,7 +151,11 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
         return "${design.shape} · $n secret${if (n == 1) "" else "s"}"
     }
 
-    override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
+    override fun mouseReleased(event: MouseButtonEvent): Boolean = super.mouseReleased(local(event))
+    override fun mouseDragged(event: MouseButtonEvent, dx: Double, dy: Double): Boolean = super.mouseDragged(local(event), dx / zoom, dy / zoom)
+
+    override fun mouseClicked(e: MouseButtonEvent, doubleClick: Boolean): Boolean {
+        val event = local(e)
         if (super.mouseClicked(event, doubleClick)) return true
         val right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT
         if (!right && event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false

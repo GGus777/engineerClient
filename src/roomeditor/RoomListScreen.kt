@@ -20,6 +20,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
     private var filledAt = -1
 
     override fun init() {
+        super.init()
         if (!WaypointStore.loaded) WaypointStore.reloadIfChanged()
         val box = EditBox(font, winX + 90, winY + 9, 150, 16, Component.literal("Search"))
         box.setHint(Component.literal("§8Search a room"))

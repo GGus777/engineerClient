@@ -4,7 +4,6 @@ import com.adm.AdmMod.mc
 import com.adm.features.ModuleManager
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.dungeonwaypoints.RouteRules
-import com.adm.features.impl.dungeon.dungeonwaypoints.TextPromptScreen
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointStore
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.SecretWaypoints
@@ -14,8 +13,12 @@ import com.engineerclient.p3sim.P3Sim
 import com.engineerclient.p3sim.Sim
 import com.engineerclient.p3sim.SimServer
 import com.engineerclient.p3sim.SimWorld
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.input.KeyEvent
+import net.minecraft.network.chat.Component
 import kotlin.math.max
 
 // One room: photo and facts, its routes, and every door you can come in by with the route it shows.
@@ -25,9 +28,29 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
 
     private val here get() = RoomEditor.plan?.name == room
 
-    override fun init() { if (WaypointStore.editable(room) == null) WaypointStore.reloadIfChanged() }
+    // asking for a route's name, over the rest
+    private class Naming(val title: String, val then: (String) -> Unit) { var typed = "" }
+    private var naming: Naming? = null
+
+    override fun init() {
+        super.init()
+        if (WaypointStore.editable(room) == null) WaypointStore.reloadIfChanged()
+        val n = naming ?: return
+        val box = EditBox(font, width / 2 - 100, height / 2 - 12, 200, 16, Component.literal(n.title))
+        box.setMaxLength(32)
+        box.value = n.typed
+        box.setResponder { n.typed = it }
+        addRenderableWidget(box)
+        setInitialFocus(box)
+    }
 
     override fun draw(g: GuiGraphicsExtractor) {
+        naming?.let { n ->
+            g.centeredText(font, "§l${n.title}", width / 2, height / 2 - 30, -1)
+            button(g, "Done", width / 2 - 100, height / 2 + 12, 98) { named() }
+            button(g, "Cancel", width / 2 + 2, height / 2 + 12, 98) { ask(null) }
+            return
+        }
         val pack = SecretWaypoints.pack ?: return g.centeredText(font, "Loading rooms...", width / 2, height / 2, GREY)
         val design = pack.designsByName(room).firstOrNull() ?: return g.centeredText(font, "No such room: $room", width / 2, height / 2, GREY)
         val x = winX + 10
@@ -99,10 +122,10 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         val shared = list.count { it.route == null }
         val on = here && RoomEditor.route == null
         g.fill(x, y, x + w, y + BUTTON_H, if (on) 0x3055FF55 else 0x0CFFFFFF)
-        g.text(font, "§7Always Shown §8$shared waypoint${if (shared == 1) "" else "s"}", x + 5, y + 4, -1)
+        g.text(font, fit("Always Shown", w - 200) + " §8$shared", x + 5, y + 4, -1)
         button(g, if (on) "§aEditing" else "Edit", x + w - 134, y, 48, "Clicks in the room place waypoints every route shows.") { edit(pack, null) }
         if (shared > 0) button(g, "To Route", x + w - 82, y, 82, "Makes one route of these $shared waypoints, in the order they were placed.") {
-            ask("Route Name") { name -> WaypointStore.editable(room)?.let { RoomEditor.adopt(room, it, name); WaypointStore.roomEdited(room) }; mc.gui.setScreen(this) }
+            ask("Route Name") { name -> WaypointStore.editable(room)?.let { RoomEditor.adopt(room, it, name); WaypointStore.roomEdited(room) } }
         }
         return y + BUTTON_H
     }
@@ -151,14 +174,26 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         RoomEditor.open(room, all.firstOrNull { route != null && (RoomEditor.assigned(room, it.key) ?: RoomEditor.assigned(room, it.door.key)) == route } ?: all.first(), route)
     }
 
-    private fun ask(title: String, then: (String) -> Unit) {
-        mc.gui.setScreen(TextPromptScreen(title, { mc.gui.setScreen(this) }) { text ->
-            val name = text.trim()
-            // a route without steps may take the shared waypoints
-            val taken = WaypointStore.editable(room)?.any { it.route == name } == true
-            if (taken) EngineerClient.msg("§cThis room already has a route named $name.")
-            if (name.isEmpty() || taken) mc.gui.setScreen(this) else then(name)
-        })
+    private fun ask(title: String, then: (String) -> Unit) = ask(Naming(title, then))
+
+    private fun ask(n: Naming?) { naming = n; rebuildWidgets() }
+
+    private fun named() {
+        val n = naming ?: return
+        val name = n.typed.trim()
+        if (name.isEmpty()) return
+        // a route without steps may take the shared waypoints
+        if (WaypointStore.editable(room)?.any { it.route == name } == true) return EngineerClient.msg("§cThis room already has a route named $name.")
+        ask(null)
+        n.then(name)
+    }
+
+    override fun keyPressed(event: KeyEvent): Boolean {
+        if (naming != null) when (event.key) {
+            InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> { named(); return true }
+            InputConstants.KEY_ESCAPE -> { ask(null); return true }
+        }
+        return super.keyPressed(event)
     }
 
     override fun removed() {

@@ -6,17 +6,15 @@ import com.adm.utils.ui.compose.UiHost
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 
-internal class TextPromptScreen(heading: String, private val onCancel: () -> Unit = { mc.gui.setScreen(null) }, onDone: (String) -> Unit) : AdmScreen(Component.literal(heading)) {
+internal class TextPromptScreen(heading: String, onDone: (String) -> Unit) : AdmScreen(Component.literal(heading)) {
     override val ui = UiHost {
-        NamePrompt(heading, onDone, onCancel, dim = false)
+        NamePrompt(heading, onDone, { mc.gui.setScreen(null) }, dim = false)
     }
 
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
         ui.render(graphics, width, height, mouseX, mouseY)
     }
-
-    override fun onClose() = onCancel()
 
     override fun removed() {
         super.removed()

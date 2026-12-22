@@ -24,6 +24,7 @@ import com.engineerclient.render.overlay.OverlayLayer
 import com.engineerclient.render.overlay.OverlayOwner
 import com.engineerclient.p3sim.SimItems
 import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RoomPhotos
 import com.engineerclient.roomeditor.RouteView
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import net.minecraft.core.BlockPos
@@ -75,7 +76,8 @@ internal object WaypointView {
 
     fun render(event: RenderExtractEvent) {
         val room = DungeonUtils.currentRoom ?: return
-        if (!DungeonUtils.inClear) return
+        // the frame a room photo is taken from
+        if (!DungeonUtils.inClear || RoomPhotos.taking) return
         val list = visible(room)
         if (list.isNotEmpty() && !(DungeonWaypoints.hideWhenDone && room.checkmark == MapCheckmark.GREEN)) {
             val noDepth = DungeonWaypoints.disableDepth

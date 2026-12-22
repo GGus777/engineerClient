@@ -34,6 +34,8 @@ object RoomPhotos {
     private var ticks = 0
     // taken at the next frame
     @Volatile private var wanted: String? = null
+    // set between ticks and frames, so the whole next frame is without our waypoints
+    val taking: Boolean get() = wanted != null
 
     private fun key(name: String) = name.lowercase().replace(Regex("[^a-z0-9]+"), "-")
     fun file(name: String): File? = key(name).takeIf { it in have }?.let { File(folder, "$it.jpg") }
