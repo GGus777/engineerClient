@@ -46,6 +46,12 @@ object DungeonWaypoints : Module(
     enum class RouteLines { OFF, ROOM_EDITOR, EVERYWHERE }
     var routeLines by SelectorSetting("Route Lines", RouteLines.ROOM_EDITOR, desc = "Joins a route's steps in order: a full line where you warp or teleport to the next step, a dashed one where you go on foot.")
 
+    enum class HighlightNextStep { OFF, ROOM_EDITOR, EVERYWHERE }
+    val highlightNext by SelectorSetting("Highlight Next Step", HighlightNextStep.ROOM_EDITOR, desc = "Makes the next step of the route stand out and fades the others. Secrets you haven't taken never fade. Room Editor: while you try a route. Off while editing.")
+    val laterOpacity by NumberSetting("Later Steps Opacity", 35, 10..100, 1, desc = "How visible the other steps of the route stay.", unit = "%").withDependency { highlightNext != HighlightNextStep.OFF }
+    private val nextStepKey = +KeybindSetting("Next Step", InputConstants.UNKNOWN, "Highlight Next Step: counts the current step as passed. A secret stays in sight until you take it.").onPress { WaypointView.step(true) }
+    private val previousStepKey = +KeybindSetting("Previous Step", InputConstants.UNKNOWN, "Highlight Next Step: goes back one step.").onPress { WaypointView.step(false) }
+
     val roomPhotos by BooleanSetting("Room Photos", true, desc = "Takes the Room Editor's photo of a room, without the hand and HUD, the first time you stand in it with a clear view. Kept in config/adm/room-photos.")
 
     // the Room Editor has its own edit and test modes

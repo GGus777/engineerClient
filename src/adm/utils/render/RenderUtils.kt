@@ -480,8 +480,8 @@ private fun visualOrder(text: String): FormattedCharSequence {
     return visualOrders.getOrPut(text) { language.getVisualOrder(FormattedText.of(text)) }
 }
 
-fun RenderExtractEvent.drawText(text: String, pos: Vec3, scale: Float, depth: Boolean) =
-    drawText(visualOrder(text), pos, scale, depth)
+fun RenderExtractEvent.drawText(text: String, pos: Vec3, scale: Float, depth: Boolean, rgba: Int = -1) =
+    drawText(visualOrder(text), pos, scale, depth, rgba)
 
 internal fun textPose(pose: Matrix4f, offset: Vec3, rotation: Quaternionfc, scale: Float): Matrix4f =
     textPose(pose, offset.x, offset.y, offset.z, rotation, scale)
@@ -492,7 +492,7 @@ internal fun textPose(pose: Matrix4f, dx: Double, dy: Double, dz: Double, rotati
     return pose.translate(dx.toFloat(), dy.toFloat(), dz.toFloat()).rotate(rotation).scale(s, -s, 1f)
 }
 
-fun RenderExtractEvent.drawText(string: FormattedCharSequence, pos: Vec3, scale: Float, depth: Boolean) {
+fun RenderExtractEvent.drawText(string: FormattedCharSequence, pos: Vec3, scale: Float, depth: Boolean, rgba: Int = -1) {
     val displayMode = if (depth) Font.DisplayMode.POLYGON_OFFSET else Font.DisplayMode.SEE_THROUGH
     val x = -mc.font.width(string).toFloat() / 2f
     val camera = mc.gameRenderer.mainCamera()
@@ -502,7 +502,7 @@ fun RenderExtractEvent.drawText(string: FormattedCharSequence, pos: Vec3, scale:
     poseStack.pushPose()
     textPose(poseStack.last().pose(), pos.x - cameraPos.x, pos.y - cameraPos.y, pos.z - cameraPos.z, camera.rotation(), scale)
 
-    context.submitNodeCollector().submitText(poseStack, x, 0f, string, true, displayMode, LightCoordsUtil.FULL_BRIGHT, -1, 0, 0)
+    context.submitNodeCollector().submitText(poseStack, x, 0f, string, true, displayMode, LightCoordsUtil.FULL_BRIGHT, rgba, 0, 0)
     poseStack.popPose()
 }
 

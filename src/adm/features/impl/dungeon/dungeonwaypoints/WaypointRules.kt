@@ -63,11 +63,15 @@ object WaypointRules {
         }
     }
 
-    class Leg(val from: DungeonWaypoint, val to: DungeonWaypoint) { val walk: Boolean get() = to.type?.warps != true }
+    // the step a walk point of the path is on the way to; a step itself
+    fun leadsTo(path: List<DungeonWaypoint>, i: Int): DungeonWaypoint? = path.drop(i).firstOrNull { it.type != WaypointType.WALK }
+
+    // target = the step it leads to in the end
+    class Leg(val from: DungeonWaypoint, val to: DungeonWaypoint, val target: DungeonWaypoint?) { val walk: Boolean get() = to.type?.warps != true }
 
     // the ways still to go: those to a step already done are left out, walk points on them too
-    fun legs(list: List<DungeonWaypoint>): List<Leg> = paths(list).flatMap { path ->
-        path.zipWithNext().filterIndexed { i, _ -> path.drop(i + 1).firstOrNull { it.type != WaypointType.WALK }?.isClicked != true }.map { (a, b) -> Leg(a, b) }
+    fun legs(list: List<DungeonWaypoint>, done: (DungeonWaypoint) -> Boolean = { it.isClicked }): List<Leg> = paths(list).flatMap { path ->
+        path.zipWithNext().mapIndexed { i, (a, b) -> Leg(a, b, leadsTo(path, i + 1)) }.filter { it.target == null || !done(it.target) }
     }
 
     // what goes away with a secret: linked to it, or to a secret that is

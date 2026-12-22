@@ -36,8 +36,11 @@ object RouteView {
     private var settled = false
     private var route: String? = null
     private var shown: List<List<DungeonWaypoint>> = emptyList()
+    // whose the lists of shown are, as of the last look at a room
+    var packs: List<String> = emptyList()
+        private set
 
-    fun clear() { came.clear(); last = null; forRoom = null; forCame = null; settled = false; shown = emptyList() }
+    fun clear() { came.clear(); last = null; forRoom = null; forCame = null; settled = false; shown = emptyList(); packs = emptyList() }
 
     fun onEnter(room: DungeonRoom?) {
         if (room == null) return
@@ -67,6 +70,7 @@ object RouteView {
         val routes = lists.any { (_, l) -> l.any { it.route != null } }
         val variant = if (plan != null) plan.variant.key else if (routes) c?.let { variantOf(room, it) } else null
         route = edited
+        packs = lists.map { it.first }
         shown = lists.map { (id, l) ->
             val r = if (plan != null && id == pack) edited else RouteRules.pick(l, variant)
             if (id == pack) route = r

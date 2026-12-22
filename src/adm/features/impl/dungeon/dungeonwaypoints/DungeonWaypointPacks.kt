@@ -80,6 +80,7 @@ internal object WaypointStore {
         val list = ArrayList<DungeonWaypoint>()
         for (id in DungeonWaypoints.selectedPackIds) packs[id]?.get(name)?.let { list.addAll(it) }
         for (waypoint in list) waypoint.isClicked = false
+        NextStep.clear(name)
         if (list.isEmpty()) merged.remove(name) else merged[name] = list
         packs[packId]?.get(name)?.let { own ->
             val history = history(name, own)
@@ -99,6 +100,7 @@ internal object WaypointStore {
 
     fun clearClicks() {
         for (list in merged.values) for (waypoint in list) waypoint.isClicked = false
+        NextStep.clear()
         changed()
     }
 
@@ -130,6 +132,7 @@ internal object WaypointStore {
             packs = loaded
             merged = rooms
             histories.clear()
+            NextStep.clear()
             loadedStamp = stamp
             changed()
             true

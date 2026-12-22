@@ -50,6 +50,7 @@ object SecretWaypoints {
         val rel = room.getRelativeCoords(target)
         val hit = list.firstOrNull { (it.type == WaypointType.ETHERWARP || it.type == WaypointType.BREAKWARP) && it.blockPos == rel } ?: return
         hit.isClicked = true
+        room.data?.name?.let { NextStep.reached(it, hit) }
         if (etherTarget == target) forgetEtherwarp()
         WaypointStore.changed()
     }
@@ -82,6 +83,7 @@ object SecretWaypoints {
         hit ?: return
         hit.isClicked = true
         for (w in WaypointRules.linked(list, hit)) w.isClicked = true
+        room.data?.name?.let { NextStep.reached(it, hit) }
         WaypointStore.changed()
         devMessage("clicked ${hit.blockPos}")
     }

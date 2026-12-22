@@ -11,6 +11,7 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.MapCheckmark
 import com.adm.features.impl.render.Etherwarp
 import com.adm.utils.Color
+import com.adm.utils.Color.Companion.multiplyAlphaRgba
 import com.adm.utils.Color.Companion.withAlpha
 import com.adm.utils.center
 import com.adm.utils.devMessage
@@ -44,6 +45,11 @@ internal object WaypointView {
     private var builtLong = false
     private var shown: List<DungeonWaypoint> = emptyList()
 
+    // Highlight Next Step. Opacity of the other steps in %, 0 = off; looks go with shown, null = off
+    private var builtFade = 0
+    private var looks: Array<NextStep.Look>? = null
+    private var ownNext: DungeonWaypoint? = null
+
     private class Line(val a: Vec3, val b: Vec3, val rgba: Int, val walk: Boolean)
     private var lines: List<Line> = emptyList()
     private var boxesLines = false
@@ -61,26 +67,69 @@ internal object WaypointView {
     private var labelText = arrayOfNulls<String>(8)
     private var labelPos = arrayOfNulls<Vec3>(8)
     private var labelDepth = BooleanArray(8)
+    private var labelRgba = IntArray(8)
 
     fun visible(room: DungeonRoom): List<DungeonWaypoint> {
         val source = RouteView.shown(room)
         val noLong = hidesLong()
-        if (room === this.room && source === builtFrom && noLong == builtLong) return shown
+        val fade = if (highlights()) DungeonWaypoints.laterOpacity else 0
+        if (room === this.room && source === builtFrom && noLong == builtLong && fade == builtFade) return shown
+        builtFade = fade
+        ownNext = null
         builtFrom = source
         builtLong = noLong
         this.room = room
         // set: same waypoint in two packs drawn once
         val set = LinkedHashSet<DungeonWaypoint>()
         val joined = ArrayList<Line>()
-        for (list in if (noLong) WaypointRules.withoutLong(source) else source) {
+        val packs = if (noLong) WaypointRules.withoutLong(source) else source
+        val all = if (fade == 0) emptyList() else packs.flatten()
+        val looked = HashMap<DungeonWaypoint, NextStep.Look>()
+        for ((i, list) in packs.withIndex()) {
             val numbers = WaypointRules.numbers(list)
-            list.forEach { set += it.copy(blockPos = room.getRealCoords(it.blockPos), aabb = room.getRealAABB(it.aabb), order = numbers[it]) }
-            WaypointRules.legs(list).mapTo(joined) { Line(anchor(room, it.from), anchor(room, it.to), it.to.color.rgba, it.walk) }
+            val way = if (fade == 0) null else way(room, i, source)
+            val next = way?.next(list)
+            val listLooks = if (way == null) null else NextStep.looks(list, next, all)
+            for (w in list) {
+                val copy = w.copy(blockPos = room.getRealCoords(w.blockPos), aabb = room.getRealAABB(w.aabb), order = numbers[w], isClicked = way?.gone(w) ?: w.isClicked)
+                set += copy
+                if (listLooks != null) looked.merge(copy, listLooks[w] ?: NextStep.Look.PLAIN, ::maxOf)
+                if (w === next && RouteView.packs[i] == DungeonWaypoints.editPackId) ownNext = copy
+            }
+            WaypointRules.legs(list) { way?.gone(it) ?: it.isClicked }.mapTo(joined) {
+                val rgba = if (way == null || it.target === next) it.to.color.rgba else it.to.color.multiplyAlphaRgba(fade / 100f)
+                Line(anchor(room, it.from), anchor(room, it.to), rgba, it.walk)
+            }
         }
         lines = joined
         room.waypoints = set
         shown = if (set.isEmpty()) emptyList() else set.toList()
+        looks = if (fade == 0) null else Array(shown.size) { looked.getValue(shown[it]) }
         return shown
+    }
+
+    private fun highlights() = !DungeonWaypoints.editing && when (DungeonWaypoints.highlightNext) {
+        DungeonWaypoints.HighlightNextStep.OFF -> false
+        DungeonWaypoints.HighlightNextStep.ROOM_EDITOR -> RoomEditor.here
+        DungeonWaypoints.HighlightNextStep.EVERYWHERE -> true
+    }
+
+    private fun way(room: DungeonRoom, i: Int, source: List<List<DungeonWaypoint>>): RouteProgress =
+        NextStep.way(room.data?.name.orEmpty(), RouteView.packs[i], source[i].firstOrNull { it.route != null }?.route)
+
+    // the edit pack's, numbered as shown; null = no more, or not highlighted
+    fun nextStep(room: DungeonRoom): DungeonWaypoint? { visible(room); return ownNext }
+
+    // by hand, on the edit pack's route
+    fun step(forward: Boolean) {
+        if (!DungeonWaypoints.enabled || !DungeonUtils.inClear || mc.gui.screen() != null || !highlights()) return
+        val room = DungeonUtils.currentRoom ?: return
+        val source = RouteView.shown(room)
+        val i = RouteView.packs.indexOf(DungeonWaypoints.editPackId)
+        if (i < 0) return
+        val list = (if (hidesLong()) WaypointRules.withoutLong(source) else source)[i]
+        val way = way(room, i, source)
+        if (if (forward) way.forward(list) else way.back(list)) WaypointStore.changed()
     }
 
     // where you stand for a landing or walk point, else the middle of its box
@@ -112,23 +161,36 @@ internal object WaypointView {
             val withLines = showsLines()
             if (boxesFor !== list || boxesNoDepth != noDepth || boxesLines != withLines) { boxesFor = list; boxesNoDepth = noDepth; boxesLines = withLines; boxesVer++ }
             boxesLayer.draw(event, OverlayKeys.versioned(OverlayKeys.L_ROOM_WAYPOINTS, boxesVer)) { batch ->
-                fillBoxes(batch, list, noDepth)
+                fillBoxes(batch, list, looks, noDepth)
                 if (withLines) for (l in lines) if (l.walk) dashes(batch, l) else batch.segment(l.a, l.b, l.rgba)
             }
 
             val scale = DungeonWaypoints.titleScale
             val numbered = DungeonWaypoints.numberEtherwarps
             if (labelsFor !== list || labelScale != scale || labelNumbered != numbered) fillLabels(list, scale, numbered)
-            for (i in 0 until labelCount) event.drawText(labelText[i]!!, labelPos[i]!!, scale, labelDepth[i])
+            for (i in 0 until labelCount) event.drawText(labelText[i]!!, labelPos[i]!!, scale, labelDepth[i], labelRgba[i])
         }
         if (DungeonWaypoints.editing) WaypointEditor.drawCursor(event)
     }
 
-    private fun fillBoxes(boxes: BoxBatch, list: List<DungeonWaypoint>, noDepth: Boolean) {
-        for (w in list) {
+    private fun fillBoxes(boxes: BoxBatch, list: List<DungeonWaypoint>, looks: Array<NextStep.Look>?, noDepth: Boolean) {
+        for ((i, w) in list.withIndex()) {
             if (w.isClicked || w.color.isTransparent) continue
             val box = w.aabb.move(w.blockPos)
             val depth = w.depth && !noDepth
+            when (looks?.get(i)) {
+                NextStep.Look.FADED -> {
+                    val rgba = w.color.multiplyAlphaRgba(builtFade / 100f)
+                    if (w.filled) boxes.filled(box, rgba, depth) else boxes.outline(box, rgba, depth = depth)
+                    continue
+                }
+                NextStep.Look.NEXT -> {
+                    if (w.filled) boxes.filled(box, w.color, depth) else boxes.filled(box.inflate(0.00005), w.color.multiplyAlphaRgba(0.3f), depth)
+                    boxes.outline(box, w.color, depth = depth)
+                    continue
+                }
+                else -> {}
+            }
             if (w.filled) boxes.filled(box, w.color, depth = depth) else boxes.outline(box, w.color, depth = depth)
         }
     }
@@ -147,10 +209,13 @@ internal object WaypointView {
             labelText = arrayOfNulls(list.size)
             labelPos = arrayOfNulls(list.size)
             labelDepth = BooleanArray(list.size)
+            labelRgba = IntArray(list.size)
         }
         var n = 0
         var warp = 0
-        for (w in list) {
+        // the text shader leaves out what is under a tenth
+        val faded = ((builtFade / 100f).coerceAtLeast(0.12f) * 255).toInt() shl 24 or 0xFFFFFF
+        for ((i, w) in list.withIndex()) {
             if (w.type == WaypointType.ETHERWARP) warp++
             val label = WaypointRules.label(w, w.order)
             val title = if (w.order == null && numbered && w.type == WaypointType.ETHERWARP) label?.let { "§6$warp §r$it" } ?: "§6$warp" else label ?: continue
@@ -158,6 +223,7 @@ internal object WaypointView {
             labelText[n] = title
             labelPos[n] = w.blockPos.center.add(0.0, 0.1 * scale, 0.0)
             labelDepth[n] = w.depth
+            labelRgba[n] = if (looks?.get(i) == NextStep.Look.FADED) faded else -1
             n++
         }
         labelCount = n
