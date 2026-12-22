@@ -76,6 +76,7 @@
     "P3SimWorldMixin",
     "P3SimLevelInfoMixin",
     "UseItemRotSimMixin",
+    "NoClipSimMixin",
     "SimMoveGuardMixin",
     "SimActorMixin",
     "ScoreboardSidebarMixin",

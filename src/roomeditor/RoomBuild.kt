@@ -4,6 +4,7 @@ import com.engineerclient.dungeonpack.pack.rooms.RoomPack
 import com.engineerclient.dungeonpack.rooms.BlockStates
 import com.google.common.collect.ImmutableMultimap
 import com.mojang.authlib.GameProfile
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import com.mojang.authlib.properties.Property
 import com.mojang.authlib.properties.PropertyMap
 import net.minecraft.core.BlockPos
@@ -36,6 +37,31 @@ class RoomBuild(val plan: RoomPlan, pack: RoomPack) {
             put(BlockPos(e.x, e.y, e.z), Base64.getEncoder().encodeToString("""{"textures":{"SKIN":{"url":"http://textures.minecraft.net/texture/${e.texture}"}}}""".toByteArray()))
     }
 
+    // every block that isn't air, by packed position (RoomTry)
+    val blocks: Long2ObjectOpenHashMap<BlockState> by lazy {
+        val out = Long2ObjectOpenHashMap<BlockState>()
+        val v = room.volume
+        for (z in 0 until room.design.d) for (x in 0 until room.design.w) for (y in v.y0 until v.y0 + v.h) {
+            val i = v.paletteIndexAt(x, y, z)
+            if (i == 0 || states[i].isAir) continue
+            val w = room.placement.toWorld(x, y, z)
+            out.put(BlockPos.asLong(w.x, w.y, w.z), states[i])
+        }
+        for (e in plan.edits) {
+            val s = BlockStates.rotated(e.state, e.quarterTurns)
+            val at = BlockPos.asLong(e.x, e.y, e.z)
+            if (s.isAir) out.remove(at) else out.put(at, s)
+        }
+        out
+    }
+
+    fun skull(pos: BlockPos): ItemStack? = heads[pos]?.let(::skull)
+
+    private fun skull(value: String): ItemStack {
+        val profile = GameProfile(UUID.nameUUIDFromBytes(value.toByteArray()), "", PropertyMap(ImmutableMultimap.of("textures", Property("textures", value))))
+        return ItemStack(Items.PLAYER_HEAD).also { it.set(DataComponents.PROFILE, ResolvableProfile.createResolved(profile)) }
+    }
+
     private fun chunkKey(x: Int, z: Int) = (x.toLong() shl 32) or (z.toLong() and 0xffffffffL)
 
     fun fill(chunk: ChunkAccess) {
@@ -62,10 +88,7 @@ class RoomBuild(val plan: RoomPlan, pack: RoomPack) {
         if (!wrote) return
         for ((pos, s) in withEntity) {
             val be = (s.block as? EntityBlock)?.newBlockEntity(pos, s) ?: continue
-            if (be is SkullBlockEntity) heads[pos]?.let { value ->
-                val profile = GameProfile(UUID.nameUUIDFromBytes(value.toByteArray()), "", PropertyMap(ImmutableMultimap.of("textures", Property("textures", value))))
-                be.applyComponentsFromItemStack(ItemStack(Items.PLAYER_HEAD).also { it.set(DataComponents.PROFILE, ResolvableProfile.createResolved(profile)) })
-            }
+            if (be is SkullBlockEntity) skull(pos)?.let(be::applyComponentsFromItemStack)
             chunk.setBlockEntity(be)
         }
         Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG, Heightmap.Types.OCEAN_FLOOR_WG))

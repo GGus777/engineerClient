@@ -148,7 +148,7 @@ object P3Sim : Module(
     val deathTicks: Int get() = deathTicksS.index
     // simulated ping; joiner's real RTT to host subtracted
     val ping: Int get() {
-        val v = ads({ RoomEditorModule.ping.value.toInt() }) { mine("ping", { pingS.value.toInt() }) { it.asDouble.toInt() } }
+        val v = ads({ RoomEditor.ping }) { mine("ping", { pingS.value.toInt() }) { it.asDouble.toInt() } }
         val j = Sim.acting?.takeIf { Players.joiner() != null } ?: return v
         return (v - j.connection.latency()).coerceAtLeast(0)
     }

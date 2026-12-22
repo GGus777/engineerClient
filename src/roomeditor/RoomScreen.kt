@@ -75,15 +75,13 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         if (RoomEditor.active) button(g, "Leave", x + half + 4, y, half, "Closes the editor's world, back to the Engineer Client menu.") { SimWorld.leave() }
         y -= BUTTON_H + 4
         button(g, "Mobs: ${onOff(RoomEditorModule.mobs.value)}", x, y, half, "The room's usual mobs, standing still where one real run had them.") { RoomEditor.toggleMobs() }
-        button(g, "All Doors: ${onOff(RoomEditorModule.allDoors.value)}", x + half + 4, y, half, "On: every door of the room is open. Off: only the one you come in by. Counts from the next time a room is opened.") { RoomEditorModule.allDoors.value = !RoomEditorModule.allDoors.value }
+        button(g, "Doors: ${if (RoomEditorModule.testDoors.value) "§aAll" else "§7Entry"}", x + half + 4, y, half, "In a test: every door of the room open, or only the one you come in by. Counts from the next try.") { RoomEditorModule.testDoors.value = !RoomEditorModule.testDoors.value }
         y -= BUTTON_H + 4
         val lines = DungeonWaypoints.routeLines
         button(g, "Lines: ${if (lines == DungeonWaypoints.RouteLines.OFF) "§7Off" else if (lines == DungeonWaypoints.RouteLines.ROOM_EDITOR) "§aHere" else "§aAlways"}", x, y, half, "Joins the route's steps. Full line: you warp there. Dashed: on foot. Always: in real dungeons too.") {
             DungeonWaypoints.routeLines = DungeonWaypoints.RouteLines.entries[(lines.ordinal + 1) % 3]
         }
-        if (here) button(g, "Breaker: ${if (RoomEditor.permaBreak) "§aPerma" else "§eClassic"}", x + half + 4, y, half, "Classic: blocks the Dungeonbreaker breaks come back. Permanent: they stay broken. Right click: every broken block back now.") {
-            if (it) RoomEditor.restoreBlocks() else RoomEditor.toggleBreaker()
-        }
+        if (here && !RoomEditor.testing) button(g, "Restore Blocks", x + half + 4, y, half, "Every block you broke while creating comes back.") { RoomEditor.restoreBlocks() }
         y -= BUTTON_H + 4
         val speed = RoomEditorModule.speed.value
         button(g, "-", x, y, 20) { speed(speed - if (it) 100 else 10) }

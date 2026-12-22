@@ -39,8 +39,10 @@ object HotbarLayout {
     }
 
     // the Room Editor keeps a hotbar of its own
-    private fun partKey(p3: Boolean) = if (room) "ROOM" else if (p3) "P3" else "P12"
+    private fun partKey(p3: Boolean) = if (room) roomKey() else if (p3) "P3" else "P12"
     private val room get() = com.engineerclient.roomeditor.RoomEditor.active
+    // tools while creating, the dungeon bar in a test
+    private fun roomKey() = if (com.engineerclient.roomeditor.RoomEditor.testing) "ROOM" else "MAKE"
     private fun key(p3: Boolean) = "${partKey(p3)}/${P3Sim.myClass.name}"
     private fun skillKey(p3: Boolean) = "${P3Plan.skillName()}/${key(p3)}"
     private fun isSkillKey(k: String, p3: Boolean) = k.endsWith("/" + key(p3)) && k.count { it == '/' } == 2
@@ -51,6 +53,8 @@ object HotbarLayout {
     fun worn(p3: Boolean): Loadouts.Worn? {
         val s = savedLayout(p3)
         if (s != null) return s.worn ?: saved().worn
+        // creating wears what you test in
+        if (room && !com.engineerclient.roomeditor.RoomEditor.testing) "ROOM/${P3Sim.myClass.name}".let { saved().roles?.get(it) ?: lives()[it] }?.worn?.let { return it }
         // no gear chosen in the Room Editor yet: what you wear for P3
         if (room) (saved().roles?.get("P3/${P3Sim.myClass.name}") ?: lives()["P3/${P3Sim.myClass.name}"])?.worn?.let { return it }
         return lives()[key(p3)]?.worn

@@ -8,6 +8,7 @@ import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.features.impl.dungeon.map.tile.MapCheckmark
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
+import com.engineerclient.roomeditor.RoomEditor
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
@@ -28,28 +29,20 @@ internal object StepWatch {
     private var green = false
 
     private var quietUntil = 0L
-    private var heldAt: Vec3? = null
 
-    fun clear() { room = null; source = null; watches = emptyList(); blasts.clear(); broke.clear(); heldAt = null }
+    fun clear() { room = null; source = null; watches = emptyList(); blasts.clear(); broke.clear() }
 
     // the start of a try: you are about to be put at the door
-    fun quiet() { quietUntil = System.currentTimeMillis() + 1000; heldAt = null; SecretWaypoints.forget() }
+    fun quiet() { quietUntil = System.currentTimeMillis() + 1000; SecretWaypoints.forget() }
     fun isQuiet() = System.currentTimeMillis() < quietUntil
     // you are there: what you do counts from now on
     fun settled() { quietUntil = minOf(quietUntil, System.currentTimeMillis() + 100) }
-    // gone back by hand: the step you stand on doesn't count until you leave
-    fun hold() { heldAt = mc.player?.position() }
 
-    private fun held(feet: Vec3): Boolean {
-        if (isQuiet()) return true
-        val at = heldAt ?: return false
-        if (at.distanceTo(feet) <= 3.0) return true
-        heldAt = null
-        return false
-    }
+    // a test follows you whatever is highlighted
+    private fun follows() = RoomEditor.trying || WaypointView.highlights()
 
     private fun look(): Boolean {
-        val now = if (DungeonWaypoints.enabled && DungeonUtils.inClear && WaypointView.highlights()) DungeonUtils.currentRoom else null
+        val now = if (DungeonWaypoints.enabled && DungeonUtils.inClear && follows()) DungeonUtils.currentRoom else null
         if (now == null) { if (room != null) clear(); return false }
         val lists = WaypointView.source(now)
         val rev = WaypointStore.revision
@@ -68,9 +61,10 @@ internal object StepWatch {
         if (!look()) return
         val feet = mc.player?.position() ?: return
         val here = room ?: return
-        if (!held(feet)) {
+        if (!isQuiet()) {
             arrive(feet)
             blockGone(feet)
+            if (RoomEditor.trying) standIn(here, feet)
         }
         // every secret is found, whatever we missed
         if (here.checkmark == MapCheckmark.GREEN && !green) {
@@ -86,13 +80,25 @@ internal object StepWatch {
 
     // where you are, or where the server just put you
     fun arrive(feet: Vec3) {
-        if (!look() || held(feet)) return
+        if (!look() || isQuiet()) return
         val here = room ?: return
         for (watch in watches) {
             for (s in watch.left) if (StepSignals.distance(s, feet) <= StepSignals.SEEN) watch.way.seen += s.w
             val s = StepSignals.arrived(watch.left, feet) { it in watch.way.seen } ?: continue
             if (StepSignals.isWarp(s.w)) s.w.isClicked = true
             done(here, s.w, true, "place")
+        }
+    }
+
+    // a test has no items on the ground and no bats: you go where they would be
+    private fun standIn(here: DungeonRoom, feet: Vec3) {
+        for (watch in watches) for (s in watch.undone) {
+            if (!StepSignals.standsIn(s, feet) || !StepSignals.counts(s.w, watch.left.firstOrNull()?.w, watch.steps)) continue
+            if (s.w.isSecret) {
+                s.w.isClicked = true
+                for (l in WaypointRules.linked(WaypointView.active(here), s.w)) l.isClicked = true
+            }
+            done(here, s.w, true, "stand-in")
         }
     }
 
@@ -113,7 +119,7 @@ internal object StepWatch {
         if (old.isAir) return cameBack(pos)
         val feet = mc.player?.position() ?: return
         val here = room ?: return
-        if (held(feet)) return
+        if (isQuiet()) return
         for (watch in watches) for (s in watch.undone) {
             if (!StepSignals.counts(s.w, watch.left.firstOrNull()?.w, watch.steps)) continue
             val gone = when {
@@ -146,7 +152,7 @@ internal object StepWatch {
 
     // room = where it died
     fun onBatDeath(room: DungeonRoom, rel: BlockPos) {
-        if (!DungeonWaypoints.enabled || !WaypointView.highlights()) return
+        if (!DungeonWaypoints.enabled || !follows()) return
         val feet = mc.player?.position() ?: return
         for ((way, list) in WaypointView.ways(room)) {
             val bats = way.undone(list).filter { it.type == WaypointType.BAT_KILL && it.blockPos.distSqr(rel) <= StepSignals.BAT_REACH }

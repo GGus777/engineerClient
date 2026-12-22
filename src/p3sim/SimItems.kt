@@ -952,8 +952,9 @@ object SimItems {
         val roomBar = listOf(HYPERION, AOTV, TERMINATOR, DUNGEONBREAKER, SUPERBOOM, PEARLS, BONZO, LEAP, MENU)
         val roomExtras = listOf(10 to PET_ROD, 11 to JERRY, 12 to SPIRIT_BOW, 13 to CLOAK)
         val room = RoomEditor.active
-        val extras = if (room) roomExtras else listOf(10 to (if (p3) HYPERION else SUPERBOOM), 11 to AOTV, 12 to SPIRIT_BOW, 13 to PEARLS, 14 to MOSQUITO, 15 to LAST_BREATH, 16 to EXPLOSIVE_BOW)
-        val (items, held) = HotbarLayout.arrange((if (room) roomBar else bar).mapIndexed { i, s -> i to s } + extras, p3)
+        val making = room && !RoomEditor.testing
+        val extras = if (making) emptyList() else if (room) roomExtras else listOf(10 to (if (p3) HYPERION else SUPERBOOM), 11 to AOTV, 12 to SPIRIT_BOW, 13 to PEARLS, 14 to MOSQUITO, 15 to LAST_BREATH, 16 to EXPLOSIVE_BOW)
+        val (items, held) = HotbarLayout.arrange(if (making) makeBar() else (if (room) roomBar else bar).mapIndexed { i, s -> i to s } + extras, p3)
         items.forEach { (slot, s) -> inv.setItem(slot, s) }
         Loadouts.applySaved(p, p3)  // gear+pet as left/saved, else Maxor + mask
         if (!start && P3Sim.phoenix != pet) { P3Sim.setPhoenix(pet); Fight.applySpeed(p) }
@@ -964,6 +965,9 @@ object SimItems {
         p.containerMenu.broadcastChanges()
         p.inventoryMenu.broadcastChanges()
     }
+
+    // Room Editor, creating
+    private fun makeBar() = listOf(3 to AOTV, 4 to DUNGEONBREAKER, 8 to MENU)
 
     // Spirit Sceptre = BAT_WAND internally (packdisabler draws it by that id).
     const val SCEPTRE = "STARRED_BAT_WAND"
@@ -1112,7 +1116,8 @@ object SimItems {
         (Fight.phase as? GoldorPhase)?.let { ph -> if (ph.leverAt(at) != null || ph.devices.lights.isLever(at)) { if (!again) ph.devices.leftClick(at); if (held != "DUNGEONBREAKER") return } }
         // Same as its right click: gate blast.
         if (held == "SUPERBOOM_TNT") {
-            if (!again) Fight.afterPing("superboom") { Fight.later(1, "superboom") { superboom(p, at, face) } }
+            val of = RoomEditor.tries
+            if (!again) Fight.afterPing("superboom") { Fight.later(1, "superboom") { if (of == RoomEditor.tries) superboom(p, at, face) } }
             return
         }
         // Broken on hit arrival, before your later moves: never a block you already walked into.
@@ -1287,6 +1292,12 @@ object SimItems {
                 blockFired = id to Fight.serverTick
                 return InteractionResult.SUCCESS
             }
+        }
+        if (RoomEditor.active && id == "SUPERBOOM_TNT") {
+            val of = RoomEditor.tries
+            Fight.afterPing("superboom") { Fight.later(1, "superboom") { if (of == RoomEditor.tries) superboom(p, pos, hitFace) } }
+            blockFired = id to Fight.serverTick
+            return InteractionResult.SUCCESS
         }
         val state = Sim.level.getBlockState(pos)
         // Stray lever before its section: vanilla toggle + click sound, no chat, no credit.
@@ -1873,12 +1884,19 @@ object SimItems {
     }
 
     private fun superboom(p: ServerPlayer, on: BlockPos?, face: net.minecraft.core.Direction) {
+        if (RoomEditor.active) return roomBoom(on ?: return, face)
         val phase = Fight.phase as? GoldorPhase ?: return
         // Infinite; no gate/explosion w/o block target. Blows gate used on (or near look within 5) once its section started.
         val at = on?.let { Vec3.atCenterOf(it) } ?: return
         boomFx(Vec3.atCenterOf(on.relative(face)))
         val gate = phase.gateNear(at, 1.5)
         if (gate > 0) phase.blowGate(gate, Sim.me)
+    }
+
+    // Room Editor: a crypt or weak wall goes at once, back with the next try
+    private fun roomBoom(on: BlockPos, face: net.minecraft.core.Direction) {
+        boomFx(Vec3.atCenterOf(on.relative(face)))
+        for (pos in RoomEditor.blast(on)) if (!Sim.level.getBlockState(pos).isAir) Blocks.set(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState())
     }
 
     private fun boomFx(at: Vec3) {
@@ -1978,6 +1996,16 @@ object SimItems {
 
     fun unbreakAll() {
         if (!P3Sim.breakerPerma) allBack()
+    }
+
+    // Room Editor: blocks broken while creating, kept over a test (RoomEditor lays the blocks themselves)
+    private var made: List<Pair<BlockPos, BlockState>>? by perPlayer { null }
+
+    fun roomTry(on: Boolean) {
+        if (on && made == null) made = broken.takeAll()
+        broken.clear()
+        if (on) reset() else { made?.forEach { broken.add(it, Fight.serverTick, stays = true) }; made = null }
+        charges = MAX_CHARGES
     }
 
     // whatever mode they were broken in

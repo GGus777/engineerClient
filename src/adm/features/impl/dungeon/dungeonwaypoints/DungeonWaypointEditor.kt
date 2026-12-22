@@ -24,7 +24,6 @@ import com.engineerclient.render.overlay.BoxBatchKeys
 import com.engineerclient.render.overlay.OverlayKeys
 import com.engineerclient.render.overlay.OverlayLayer
 import com.engineerclient.render.overlay.OverlayOwner
-import com.engineerclient.p3sim.SimItems
 import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.roomeditor.RoomPhotos
 import com.engineerclient.roomeditor.RouteCover
@@ -132,20 +131,6 @@ internal object WaypointView {
         return (if (hidesLong()) WaypointRules.withoutLong(source) else source).mapIndexed { i, list -> way(room, i, source) to list }
     }
 
-    // by hand, on the edit pack's route. Room Editor only: in a run the steps follow you
-    fun step(forward: Boolean) {
-        if (!RoomEditor.here || !DungeonWaypoints.enabled || !DungeonUtils.inClear || mc.gui.screen() != null || !highlights()) return
-        val room = DungeonUtils.currentRoom ?: return
-        val source = RouteView.shown(room)
-        val i = RouteView.packs.indexOf(DungeonWaypoints.editPackId)
-        if (i < 0) return
-        val list = (if (hidesLong()) WaypointRules.withoutLong(source) else source)[i]
-        val way = way(room, i, source)
-        if (!(if (forward) way.forward(list) else way.back(list))) return
-        if (!forward) StepWatch.hold()
-        WaypointStore.changed()
-    }
-
     // where you stand for a landing or walk point, else the middle of its box
     private fun anchor(room: DungeonRoom, w: DungeonWaypoint): Vec3 {
         val pos = room.getRealCoords(w.blockPos)
@@ -159,7 +144,7 @@ internal object WaypointView {
         DungeonWaypoints.RouteLines.EVERYWHERE -> true
     }
 
-    private fun hidesLong() = DungeonWaypoints.hideLong && !RoomEditor.here
+    private fun hidesLong() = DungeonWaypoints.hideLong && !RoomEditor.editing
 
     // as the packs hold them (visible = copies in world coordinates)
     fun active(room: DungeonRoom): List<DungeonWaypoint> = RouteView.shown(room).let { packs -> if (hidesLong()) WaypointRules.withoutLong(packs) else packs }.flatten()
@@ -275,11 +260,6 @@ internal object WaypointEditor {
         if (key.type != InputConstants.Type.MOUSE || mc.gui.screen() != null) return
         if (key.value == InputConstants.MOUSE_BUTTON_MIDDLE) return middleClick(event)
         if (key.value != InputConstants.MOUSE_BUTTON_RIGHT) return
-        if (RoomEditor.here && mc.player?.mainHandItem?.let { SimItems.idOf(it) } == "DUNGEONBREAKER") {
-            event.cancel()
-            RoomEditor.toggleBreaker()
-            return
-        }
         // Room Editor: a right click uses the item in hand
         if (RoomEditor.editing) return
         if (!DungeonWaypoints.editing) return

@@ -16,6 +16,7 @@ object StepSignals {
 
     const val AWAY = 5.0
     const val SEEN = 6.0
+    const val ITEM_REACH = 3.0
     const val BAT_REACH = 100
 
     fun isWarp(w: DungeonWaypoint) = w.type == WaypointType.ETHERWARP || w.type == WaypointType.BREAKWARP
@@ -28,6 +29,13 @@ object StepSignals {
     fun isAt(s: Spot, feet: Vec3): Boolean =
         if (isWarp(s.w)) BlockPos.containing(feet).let { it.x == s.pos.x && it.z == s.pos.z } && feet.y - s.pos.y in 0.05..1.6
         else s.box.inflate(1.5, 2.0, 1.5).contains(feet)
+
+    // Room Editor, in a test: there is nothing to pick up or kill, so being about where you would take it counts
+    fun standsIn(s: Spot, feet: Vec3): Boolean = when {
+        s.w.isSecret && s.w.secretKind == SecretKind.ITEM -> distance(s, feet) <= ITEM_REACH
+        s.w.isSecret && s.w.secretKind == SecretKind.BAT || s.w.type == WaypointType.BAT_KILL -> distance(s, feet) <= AWAY
+        else -> false
+    }
 
     fun distance(s: Spot, feet: Vec3): Double = sqrt(feet.distanceToSqr(s.pos.x + 0.5, s.pos.y + 0.5, s.pos.z + 0.5))
 

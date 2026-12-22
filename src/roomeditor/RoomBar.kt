@@ -16,7 +16,7 @@ internal object RoomBar {
         val route = RoomEditor.route
         val where = if (route == null) "§7Always Shown" else "§7Route §f$route"
         if (RoomEditor.testing) return listOf("§aTesting §8| $where §8| ${nextStep()}§7${RoomEditor.keyName(RoomEditorModule.testKey)}: back to editing, ${RoomEditor.keyName(RoomEditorModule.testFromKey)}: again")
-        val breaker = "§7Breaker ${if (RoomEditor.permaBreak) "§aPermanent" else "§eClassic"} §8| §7${RoomEditor.keyName(RoomEditorModule.undoKey)}: undo"
+        val breaker = "§7${RoomEditor.keyName(RoomEditorModule.undoKey)}: undo §8| §7${RoomEditor.keyName(RoomEditorModule.clipKey)}: through walls ${if (RoomEditor.clipping) "§aon" else "§foff"}"
         val room = DungeonUtils.currentRoom?.data?.name ?: return listOf(where, breaker)
         val list = WaypointStore.editable(room) ?: return listOf(where, breaker)
         RoomEditor.moving?.let { w -> return listOf("§eMoving §f${WaypointRules.typeName(w)}§7: middle click its new place, or itself to leave it", breaker) }

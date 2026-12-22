@@ -57,8 +57,8 @@ object DungeonWaypoints : Module(
     enum class HighlightNextStep { OFF, ROOM_EDITOR, EVERYWHERE }
     val highlightNext by SelectorSetting("Highlight Next Step", HighlightNextStep.ROOM_EDITOR, desc = "Makes the next step of the route stand out and fades the others. Follows you by what you take, break, blow up and where you stand, also when the server lags. Secrets you haven't taken never fade. Room Editor: while you try a route. Off while editing.")
     val laterOpacity by NumberSetting("Later Steps Opacity", 35, 10..100, 1, desc = "How visible the other steps of the route stay.", unit = "%").withDependency { highlightNext != HighlightNextStep.OFF }
-    private val nextStepKey = +KeybindSetting("Next Step", InputConstants.UNKNOWN, "While you try a route in the Room Editor: counts the current step as passed. A secret stays in sight until you take it.").onPress { WaypointView.step(true) }
-    private val previousStepKey = +KeybindSetting("Previous Step", InputConstants.UNKNOWN, "While you try a route in the Room Editor: goes back one step.").onPress { WaypointView.step(false) }
+    private val nextStepKey = +KeybindSetting("Next Step", InputConstants.UNKNOWN, "While creating in the Room Editor: takes you to the route's next step. Never in a test or a run, where the steps follow you.").onPress { RoomEditor.goToStep(true) }
+    private val previousStepKey = +KeybindSetting("Previous Step", InputConstants.UNKNOWN, "While creating in the Room Editor: takes you to the step before.").onPress { RoomEditor.goToStep(false) }
 
     private val nextRouteKey = +KeybindSetting("Next Route", InputConstants.UNKNOWN, "In a dungeon: shows this room's next route instead, till the end of the run.").onPress { if (mc.gui.screen() == null) RouteView.nextRoute() }
     private val markKey = +KeybindSetting("Mark Room To Fix", InputConstants.UNKNOWN, "In a dungeon: notes this room, the door you came in by and the step you are at, to find them again under To Fix in the Room Editor. Again: takes the note back.").onPress { if (mc.gui.screen() == null) RoomMarks.markHere() }
@@ -155,7 +155,7 @@ object DungeonWaypoints : Module(
             forgetRun()
         }
         on<RoomEnterEvent> { RouteView.onEnter(room) }
-        on<TickEvent.End> { RoomPhotos.tick(); StepWatch.tick() }
+        on<TickEvent.End> { RoomPhotos.tick(); RoomEditor.clientTick(); StepWatch.tick() }
 
         on<LocationChangeEvent> { if (DungeonUtils.inDungeons) WaypointStore.reloadIfChanged() }
 

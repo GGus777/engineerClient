@@ -113,6 +113,13 @@ object RouteRules {
 
     fun steps(list: List<DungeonWaypoint>, route: String) = list.filter { it.route == route && it.order != null }.sortedBy { it.order }
 
+    // the step after or before one, round the end; it may be a copy of what it was
+    fun beside(steps: List<DungeonWaypoint>, from: DungeonWaypoint?, forward: Boolean): DungeonWaypoint? {
+        if (steps.isEmpty()) return null
+        val i = steps.indexOfFirst { it === from }.let { i -> if (i >= 0 || from == null) i else steps.indexOfFirst { it.blockPos == from.blockPos && it.type == from.type } }
+        return steps[(if (i >= 0) i + (if (forward) 1 else -1) else if (forward) 0 else -1).mod(steps.size)]
+    }
+
     private fun renumber(list: MutableList<DungeonWaypoint>, steps: List<DungeonWaypoint>) {
         // by identity: an imported pack may hold two equal steps
         val order = IdentityHashMap<DungeonWaypoint, Int>()
