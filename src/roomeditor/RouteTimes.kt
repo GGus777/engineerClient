@@ -33,11 +33,11 @@ class RouteRun(val size: Int, val from: Int, private val whole: Boolean = from =
     fun split(i: Int): Int? = if (i < from || i > from && at[i - 1] == null) null else behind(i)?.let { it - (behind(i - 1) ?: 0) }
     fun splits(): List<Int?> = (0 until size).map(::split)
 
-    // The last step ends it, once what was done just before it had time to be told. settle = how long a step may still be refused
-    fun ends(now: Int, settle: Int = 0): Boolean {
-        if (ended || size == 0) return false
+    // The last step ends it, once what was done just before it had time to be told. settling = a step may still be refused
+    fun ends(now: Int, settling: Boolean = false): Boolean {
+        if (ended || settling || size == 0) return false
         lastAt = at.filterNotNull().maxOrNull() ?: return false
-        if (missing.isEmpty() && now - lastAt >= settle || at[size - 1] != null && now - at[size - 1]!! >= GRACE) ended = true
+        if (missing.isEmpty() || at[size - 1] != null && now - at[size - 1]!! >= GRACE) ended = true
         return ended
     }
 

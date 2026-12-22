@@ -159,12 +159,23 @@ class RouteTimesTest {
     @Test fun aLastBreakTheServerRefusesDoesNotEndTheRoute() {
         val r = RouteRun(2, 0)
         r.set(0, 1000); r.set(1, 2000)
-        assertFalse(r.ends(2050, settle = 500))
+        assertFalse(r.ends(2050, settling = true))
         r.set(1, null)
-        assertFalse(r.ends(9000, settle = 500))
+        assertFalse(r.ends(9000))
         r.set(1, 9500)
-        assertTrue(r.ends(10_000, settle = 500))
+        assertTrue(r.ends(10_000))
         assertEquals(9500, r.total, "waiting for the answer isn't timed")
+    }
+
+    // the last step's own wait is over, but the block broken late may still be refused
+    @Test fun aSkippedBreakDoneLateIsWaitedForToo() {
+        val r = RouteRun(2, 0)
+        r.set(1, 1000); r.set(0, 2450)
+        assertFalse(r.ends(2500, settling = true))
+        r.set(0, null)
+        assertTrue(r.ends(2900))
+        assertNull(r.total)
+        assertTrue("t.run.ends(Int.MAX_VALUE)" !in java.io.File("src/roomeditor/RouteTimer.kt").readText(), "restarting at once doesn't take a refused block for done")
     }
 
     @Test fun aClickOfAnEarlierTestDoesNothingInTheNextOne() {
@@ -176,6 +187,7 @@ class RouteTimesTest {
             RoomEditor.tries++
             click(); assertEquals(1, ran)
         } finally { RoomEditor.tries = before }
+        assertTrue("\"pet rod cast\", RoomEditor.thisTry" in java.io.File("src/p3sim/SimItems.kt").readText())
         val fight = java.io.File("src/p3sim/Fight.kt").readText()
         assertTrue("if (anyTry) run else com.engineerclient.roomeditor.RoomEditor.thisTry(run)" in fight && "{ if (phase === p) go() }" in fight)
     }

@@ -1258,7 +1258,7 @@ object SimItems {
             "SUPERBOOM_TNT" -> {}
             in Bows.SHORTBOWS -> Bows.click(p, id, left = false)
             // Main: cast lands 1t after use_item; stand, splash, abilities, Autopet line, bobber together.
-            "PET_ROD" -> Fight.afterPing("pet rod") { Fight.later(1, "pet rod cast") { if (!p.isRemoved) castRod(p) } }
+            "PET_ROD" -> Fight.afterPing("pet rod") { Fight.later(1, "pet rod cast", RoomEditor.thisTry { if (!p.isRemoved) castRod(p) }) }
             else -> return InteractionResult.PASS
         }
         // Re-sync client stack (Infinileap = head, client may think it placed it).

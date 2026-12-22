@@ -50,7 +50,8 @@ object RouteTimer {
         now = null
         version++
         if (!t.started || t.run.ended) return
-        t.run.ends(Int.MAX_VALUE)
+        val at = ms(t, System.nanoTime())
+        t.run.ends(at, settling(t, at))
         record(t)
     }
 
@@ -84,10 +85,12 @@ object RouteTimer {
         }
         for (i in t.run.from until steps.size) t.run.set(i, done[i].takeIf { it != 0L }?.let { ms(t, it) })
         version++
-        // your client breaks a block at once, the server may say no a ping later
-        val settle = if (steps.any { it.type == WaypointType.BREAK }) t.key.ping + REFUSAL else 0
-        if (t.run.ends(ms(t, clock), settle)) finish(t)
+        val at = ms(t, clock)
+        if (t.run.ends(at, settling(t, at))) finish(t)
     }
+
+    // your client breaks a block at once, the server may say no a ping later
+    private fun settling(t: Try, now: Int) = t.steps.indices.any { i -> t.steps[i].type == WaypointType.BREAK && t.run.reached(i)?.let { now - it < t.key.ping + REFUSAL } == true }
 
     private fun ms(t: Try, at: Long) = ((at - t.began) / 1_000_000).toInt().coerceAtLeast(0)
 
