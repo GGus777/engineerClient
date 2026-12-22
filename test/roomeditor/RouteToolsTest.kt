@@ -11,6 +11,7 @@ import com.adm.utils.Colors
 import com.google.gson.Gson
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -131,5 +132,11 @@ class RouteToolsTest {
         assertFalse(RoomMarks.toggle(l, RoomMark("Atlas", "0,0,N", "A", "step 5 Tp")))
         assertEquals(listOf(RoomMark("Atlas", "0,0,S")), l)
         assertEquals(l[0], Gson().fromJson(Gson().toJson(l[0]), RoomMark::class.java))
+    }
+
+    // the third argument says whether it can be switched off, not whether it starts on
+    @Test fun theRouteHudIsOffUntilSwitchedOn() {
+        val src = File("src/adm/features/impl/dungeon/dungeonwaypoints/DungeonWaypoints.kt").readText()
+        assertTrue(Regex("""HUD\("Route HUD", "[^"]*"\) \{""").containsMatchIn(src))
     }
 }

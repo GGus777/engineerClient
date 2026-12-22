@@ -61,7 +61,7 @@ object DungeonWaypoints : Module(
     private val nextRouteKey = +KeybindSetting("Next Route", InputConstants.UNKNOWN, "In a dungeon: shows this room's next route instead, till the end of the run.").onPress { if (mc.gui.screen() == null) RouteView.nextRoute() }
     private val markKey = +KeybindSetting("Mark Room To Fix", InputConstants.UNKNOWN, "In a dungeon: notes this room, the door you came in by and the step you are at, to find them again under To Fix in the Room Editor. Again: takes the note back.").onPress { if (mc.gui.screen() == null) RoomMarks.markHere() }
     internal val marks = +ListSetting("Rooms To Fix", mutableListOf<RoomMark>())
-    private val routeHud by HUD("Route HUD", "In a dungeon: the route shown in this room, and its next step with Highlight Next Step on Everywhere.", false) {
+    private val routeHud by HUD("Route HUD", "In a dungeon: the route shown in this room, and its next step with Highlight Next Step on Everywhere.") {
         RouteHud.draw(this, it)
     }.withStateHash { RouteHud.hash() }
 
