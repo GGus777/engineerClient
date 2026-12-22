@@ -160,7 +160,16 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
             button(g, "Mobs: ${onOff(mobs.value)}", x, y, half, "The room's usual mobs, standing still where one real run had them.") { RoomEditor.toggleMobs() }
             button(g, "Open Doors: ${if (testDoors.value) "§aAll" else "§7Entry only"}", x2, y, half, "Counts from the next try.") { testDoors.value = !testDoors.value }
         }
-        return y + BUTTON_H
+        y += BUTTON_H + 12
+        g.text(font, "§lLast Try", x, y + 4, -1)
+        button(g, "Compare Routes", x + w - 100, y, 100, "The times of the room's routes against each other, from this door.") { RoomEditor.plan?.let { mc.gui.setScreen(RouteCompareScreen(it, this)) } }
+        y += BUTTON_H + 4
+        val last = RouteTimer.last?.takeIf { it.key.room == room }
+        if (last == null) { g.text(font, "§7The time starts when you first move and ends at the last step.", x, y, -1); return y + 12 }
+        val run = last.run
+        val said = "§f${last.route}§7: " + (if (run.ended) "§f${RouteTimes.text(run.length)}" else "stopped before the end") + RouteTimer.left(last).takeIf { run.ended }.orEmpty()
+        for (l in font.split(Component.literal(said), w)) { g.text(font, l, x, y, -1); y += 11 }
+        return y
     }
 
     // noted in a run with the key of Waypoints > Mark Room To Fix, or in a test with Mark Step To Fix

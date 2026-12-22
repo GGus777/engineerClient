@@ -8,6 +8,7 @@ import com.engineerclient.roomeditor.RoomMark
 import com.engineerclient.roomeditor.RoomMarks
 import com.engineerclient.roomeditor.RoomPhotos
 import com.engineerclient.roomeditor.RouteHud
+import com.engineerclient.roomeditor.RouteTimer
 import com.engineerclient.roomeditor.RouteView
 import com.github.stivais.commodore.parsers.CommandParsable
 import com.mojang.blaze3d.platform.InputConstants
@@ -75,6 +76,10 @@ object DungeonWaypoints : Module(
     private val editorHud by HUD("Editor HUD", "The waypoint you're placing or looking at. In the Room Editor also whether you are creating or testing, the route, the next step and the keys.", false) {
         EditorHud.draw(this, it)
     }.withStateHash { EngineerHudCache.tickWhile(RoomEditor.here || editing && DungeonUtils.currentRoom != null) }
+
+    private val splitsHud by HUD("Route Splits HUD", "In a test of the Room Editor: the time of each step and of the whole route, against your last, your best 10% and your best.", true, 10, 120) {
+        RouteTimer.draw(this, it)
+    }.withStateHash { RouteTimer.hash() }
 
     private val settingsDropDown by DropdownSetting("Next Waypoint Settings", desc = "Shows settings for the next waypoint you place.")
     var waypointType by SelectorSetting("Waypoint Type", WaypointType.NONE, desc = "The type of waypoint you want to place.").withDependency { settingsDropDown }
@@ -155,7 +160,7 @@ object DungeonWaypoints : Module(
             forgetRun()
         }
         on<RoomEnterEvent> { RouteView.onEnter(room) }
-        on<TickEvent.End> { RoomPhotos.tick(); RoomEditor.clientTick(); StepWatch.tick() }
+        on<TickEvent.End> { RoomPhotos.tick(); RoomEditor.clientTick(); StepWatch.tick(); RouteTimer.tick() }
 
         on<LocationChangeEvent> { if (DungeonUtils.inDungeons) WaypointStore.reloadIfChanged() }
 

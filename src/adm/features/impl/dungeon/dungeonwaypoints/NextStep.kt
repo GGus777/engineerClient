@@ -11,6 +11,7 @@ object NextStep {
 
     // passes = you were there: the steps before it are behind you
     class Hit(val w: DungeonWaypoint, val passes: Boolean = true) {
+        val at = System.nanoTime()
         // the server refused it after all
         var refused = false
     }
@@ -97,6 +98,17 @@ class RouteProgress(val route: String?, private val hits: List<NextStep.Hit>, pr
         sync(list, steps)
         val last = last(steps)
         return steps.filterIndexed { i, w -> !isDone(steps, w, i < last) }
+    }
+
+    // when each step was done (nanoTime), 0 = not: passed over isn't done. One that went with a secret, when the secret was taken
+    fun doneAt(list: List<DungeonWaypoint>): LongArray {
+        val steps = NextStep.steps(list)
+        sync(list, steps)
+        val out = LongArray(steps.size) { i -> (from until hits.size).firstOrNull { !hits[it].refused && same(steps, steps[i], hits[it].w) }?.let { hits[it].at } ?: 0L }
+        for ((i, w) in steps.withIndex()) if (out[i] == 0L && w.isClicked && w.link != null) {
+            out[i] = (from until hits.size).firstOrNull { !hits[it].refused && hits[it].w.isSecret && hits[it].w.blockPos == w.link }?.let { hits[it].at } ?: 0L
+        }
+        return out
     }
 
     private fun last(steps: List<DungeonWaypoint>) = steps.indexOfLast { w -> (from until hits.size).any { hits[it].passes && !hits[it].refused && same(steps, w, hits[it].w) } }

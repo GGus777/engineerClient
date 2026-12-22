@@ -120,6 +120,7 @@ object RoomEditor {
         val list = WaypointStore.editable(room) ?: return
         drafts(room)?.let { d -> d.remove(from)?.let { d[to] = it } }
         if (plan?.name == room && route == from) route = to
+        RouteTimes.renamed(DungeonWaypoints.editPackId, room, from, to)
         RouteRules.rename(list, from, to)
         WaypointStore.roomEdited(room)
     }
@@ -160,7 +161,7 @@ object RoomEditor {
         val room = plan?.name ?: return
         val now = routes(room)
         if (tried != null && tried !in now) tried = null
-        if (route != null && route !in now) route = (now - was.toSet()).singleOrNull()?.takeIf { now.size == was.size }
+        if (route != null && route !in now) route = (now - was.toSet()).singleOrNull()?.takeIf { now.size == was.size }?.also { RouteTimes.renamed(DungeonWaypoints.editPackId, room, route!!, it) }
     }
 
     // w as the next step of a route (null = no route), or where steps are being inserted
@@ -369,6 +370,7 @@ object RoomEditor {
     fun toggleTest() {
         if (!here) return
         if (!testing) return test(null)
+        RouteTimer.stop()
         testing = false
         // steps done in the test show again
         WaypointStore.clearClicks()
@@ -394,6 +396,7 @@ object RoomEditor {
         if (!testing) tried = from?.step?.route ?: route ?: runRoute()
         testing = true
         moving = null
+        RouteTimer.arm()
         spawned = null
         WaypointStore.clearClicks()
         StepWatch.quiet()
