@@ -4,8 +4,10 @@ import com.adm.features.ModuleManager
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointRules
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointView
+import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
+import java.util.IdentityHashMap
 
 // A room noted in a run, to fix its route later. variant = RoomVariant key you came in by, step = the one highlighted then. Field names = saved.
 data class RoomMark(val room: String, val variant: String? = null, val route: String? = null, val step: String? = null)
@@ -21,6 +23,10 @@ object RoomMarks {
         return list.add(m)
     }
 
+    // noted in this run: the door may be known only at the second press
+    private val noted = IdentityHashMap<DungeonRoom, RoomMark>()
+    fun forgetRun() = noted.clear()
+
     fun remove(m: RoomMark) { if (all.remove(m)) save() }
 
     // display only: writes a file, sends nothing
@@ -28,11 +34,15 @@ object RoomMarks {
         if (!DungeonWaypoints.enabled || !DungeonUtils.inClear || RoomEditor.here) return
         val room = DungeonUtils.currentRoom ?: return
         val name = room.data?.name ?: return EngineerClient.msg("§7This room isn't known yet.")
-        val route = RouteView.namedIn(room)
+        RouteView.routeOf(room)
+        val route = RouteView.named
         val step = if (RouteView.namedPack == DungeonWaypoints.editPackId) WaypointView.nextStep(room)?.let { "step ${it.order} ${WaypointRules.typeName(it)}" } else null
-        val noted = toggle(all, RoomMark(name, RouteView.entryOf(room), route, step))
+        val old = noted.remove(room)?.takeIf { all.remove(it) }
+        val mark = RoomMark(name, RouteView.entryOf(room), route, step)
+        val on = old == null && toggle(all, mark)
+        if (on) noted[room] = mark
         save()
-        EngineerClient.msg(if (noted) "§6$name§7 is marked to fix${step?.let { ", at $it" } ?: ""}. Find it in the Room Editor, under To Fix." else "§7$name is no longer marked.")
+        EngineerClient.msg(if (on) "§6$name§7 is marked to fix${step?.let { ", at $it" } ?: ""}. Find it in the Room Editor, under To Fix." else "§7$name is no longer marked.")
     }
 
     private fun save() {

@@ -18,6 +18,7 @@ import com.adm.events.core.EventBus
 import com.adm.events.core.EventPriority
 import com.adm.events.core.on
 import com.adm.events.core.onReceive
+import com.adm.events.core.onSend
 import com.adm.features.Module
 import com.adm.features.impl.render.TemporaryWaypoints
 import com.adm.utils.Color
@@ -28,6 +29,7 @@ import com.engineerclient.roomeditor.CustomType
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.level.block.ChestBlock
 import net.minecraft.world.phys.AABB
@@ -136,6 +138,8 @@ object DungeonWaypoints : Module(
         TemporaryWaypoints
 
         onReceive<ClientboundPlayerPositionPacket>(gate = com.adm.events.core.GateState.CLEAR) { SecretWaypoints.onTeleport(this) }
+        // whatever key it is on, and held down too. Only looked at
+        onSend<ServerboundUseItemPacket>(gate = com.adm.events.core.GateState.CLEAR) { SecretWaypoints.aimEtherwarp() }
         on<SecretPickupEvent.Interact> { SecretWaypoints.onClick(blockPos) }
         on<SecretPickupEvent.Item> { SecretWaypoints.onItem(entity.id, entity.blockPosition()) }
         on<SecretPickupEvent.Bat> { SecretWaypoints.onBat(BlockPos.containing(packet.x, packet.y, packet.z), packet.sound.value() == SoundEvents.BAT_DEATH) }
@@ -148,10 +152,7 @@ object DungeonWaypoints : Module(
 
         on<LevelEvent.Load> {
             if (!WaypointStore.loaded) WaypointStore.reloadIfChanged()
-            WaypointStore.clearClicks()
-            SecretWaypoints.forget()
-            StepWatch.clear()
-            RouteView.clear()
+            forgetRun()
         }
         on<RoomEnterEvent> { RouteView.onEnter(room) }
         on<TickEvent.End> { RoomPhotos.tick(); StepWatch.tick() }
@@ -230,8 +231,18 @@ object DungeonWaypoints : Module(
         EventBus.subscribe(TemporaryWaypoints)
     }
 
+    private fun forgetRun() {
+        WaypointStore.clearClicks()
+        SecretWaypoints.forget()
+        StepWatch.clear()
+        RouteView.clear()
+        RoomMarks.forgetRun()
+    }
+
     override fun onDisable() {
         super.onDisable()
+        // off, it doesn't hear of the next world
+        forgetRun()
         EventBus.unsubscribe(BossWaypoints)
         EventBus.unsubscribe(TemporaryWaypoints)
     }

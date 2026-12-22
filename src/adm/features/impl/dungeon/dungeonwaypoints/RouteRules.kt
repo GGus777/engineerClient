@@ -63,6 +63,14 @@ object RouteRules {
         }
     }
 
+    // the server refused it: the other routes that took it over have it again
+    fun giveBack(list: List<DungeonWaypoint>, hit: DungeonWaypoint) {
+        for (w in list) if (w !== hit && w.route != hit.route && w.isSecret && w.isClicked && w.blockPos == hit.blockPos) {
+            w.isClicked = false
+            for (l in WaypointRules.linked(list.filter { it.route == w.route }, w)) l.isClicked = false
+        }
+    }
+
     // the last place at or before w you stand on for sure, null = none
     fun standBefore(list: List<DungeonWaypoint>, w: DungeonWaypoint): DungeonWaypoint? {
         val steps = steps(list, w.route ?: return null)

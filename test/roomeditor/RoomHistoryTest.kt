@@ -39,6 +39,7 @@ class RoomHistoryTest {
         val route = RoomState(emptyList(), mapOf("A" to RouteDraft()))
         val door = RoomState(emptyList(), mapOf("A" to RouteDraft(setOf("0,0,N"))))
         assertEquals(listOf("a route added", "the doors of a route", "a route removed"), listOf(none.editTo(route), route.editTo(door), door.editTo(none)))
+        assertEquals("the name of a route", RoomState(emptyList(), mapOf("A" to RouteDraft())).editTo(RoomState(emptyList(), mapOf("B" to RouteDraft()))))
         val h = RoomHistory(none)
         for (s in listOf(route, door, none)) h.edited(s)
         assertEquals(door, h.undo(), "back with its door")

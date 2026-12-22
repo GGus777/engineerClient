@@ -34,7 +34,7 @@ object RouteCover {
     // Pure. sites = where every secret is, null = not all known
     fun cover(list: List<DungeonWaypoint>, route: String?, total: Int, sites: List<Site>?): Cover {
         val shown = list.filter { RouteRules.shows(it, route) }
-        if (sites == null) return Cover(shown.filter { it.isSecret }.distinctBy { it.blockPos }.size.coerceAtMost(total), total, null)
+        if (sites == null) return Cover(shown.filter { it.isSecret && it.secretKind != SecretKind.LEVER }.distinctBy { it.blockPos }.size.coerceAtMost(total), total, null)
         // closest first: a waypoint stands for one secret
         val pairs = sites.flatMap { s -> shown.filter { on(it, s) }.map { Triple(s, it.blockPos, it.blockPos.distSqr(s.pos)) } }.sortedBy { it.third }
         val found = HashSet<Site>()
@@ -55,30 +55,35 @@ object RouteCover {
     }
 
     private class Known(val total: Int, val sites: List<Site>?)
-    private val known = HashMap<String, Known?>()
+    private val known = HashMap<String, Known>()
     private var revision = -1
-    private val covers = HashMap<Pair<String, String>, Cover?>()
+    private val covers = HashMap<Pair<String, String>, Cover>()
+    // asked for every frame
+    private var lastRoom: String? = null
+    private var lastRoute: String? = null
+    private var last: Cover? = null
 
     // the edit pack's; null = a room without secrets, or not loaded yet. Client thread
     fun of(room: String, route: String): Cover? {
-        if (revision != WaypointStore.revision) { revision = WaypointStore.revision; covers.clear() }
-        return covers.getOrPut(room to route) {
-            val k = known(room) ?: return null
-            cover(WaypointStore.editable(room) ?: return null, route, k.total, k.sites)
-        }
+        if (revision != WaypointStore.revision) { revision = WaypointStore.revision; covers.clear(); last = null }
+        if (last != null && room == lastRoom && route == lastRoute) return last
+        val k = known(room) ?: return null
+        if (k.total <= 0) return null
+        val list = WaypointStore.editable(room) ?: return null
+        lastRoom = room; lastRoute = route
+        return covers.getOrPut(room to route) { cover(list, route, k.total, k.sites) }.also { last = it }
     }
 
     private fun known(room: String): Known? {
         known[room]?.let { return it }
         val design = SecretWaypoints.pack?.designsByName(room)?.firstOrNull() ?: return null
         val total = design.baseCores.firstNotNullOfOrNull { RoomData.getRoomData(it) }?.maxSecrets ?: return null
-        if (total <= 0) return null
-        return Known(total, sitesOf(design.id, total)).also { known[room] = it }
+        return Known(total, if (total <= 0) null else sitesOf(design.id, total)).also { known[room] = it }
     }
 
-    // x ids are extras, no secrets
+    // x ids are extras, but in a few rooms secrets too: the count tells
     internal fun sitesOf(design: String, total: Int): List<Site>? =
-        SecretPack.bundled.design(design)?.sites?.filter { !it.id.startsWith('x') }?.takeIf { it.size == total }?.map { Site(kind(it.type), BlockPos(it.pos.x, it.pos.y, it.pos.z)) }
+        SecretPack.bundled.design(design)?.sites?.let { all -> all.filter { !it.id.startsWith('x') }.takeIf { it.size == total } ?: all.takeIf { it.size == total } }?.map { Site(kind(it.type), BlockPos(it.pos.x, it.pos.y, it.pos.z)) }
 
     private fun kind(t: SecretType) = when (t) {
         SecretType.CHEST, SecretType.LOCKED_CHEST -> SecretKind.CHEST

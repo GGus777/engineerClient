@@ -282,7 +282,6 @@ internal object WaypointEditor {
         }
         // Room Editor: a right click uses the item in hand
         if (RoomEditor.editing) return
-        SecretWaypoints.aimEtherwarp()
         if (!DungeonWaypoints.editing) return
         val room = DungeonUtils.currentRoom ?: return
         val pos = target() ?: return

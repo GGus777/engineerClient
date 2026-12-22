@@ -232,14 +232,14 @@ object RoomEditor {
         Sim.tp(p, from.at.x + 0.5, standOn(from.at), from.at.z + 0.5, from.yaw, 0f)
     }
 
-    // on the block, or the first place above it with room for you
+    // on the block, or the first place above it with room for you, crouched at least
     private fun standOn(at: BlockPos): Double {
         val level = SimServer.level ?: return at.y + 1.0
         for (up in 0..3) {
             val pos = at.above(up)
             val shape = level.getBlockState(pos).getCollisionShape(level, pos)
             val y = pos.y + if (shape.isEmpty) 0.0 else shape.max(Direction.Axis.Y)
-            if (level.noCollision(AABB(at.x + 0.2, y + 0.01, at.z + 0.2, at.x + 0.8, y + 1.8, at.z + 0.8))) return y
+            if (level.noCollision(AABB(at.x + 0.2, y + 0.01, at.z + 0.2, at.x + 0.8, y + 1.5, at.z + 0.8))) return y
         }
         return at.y + 1.0
     }
@@ -318,11 +318,12 @@ object RoomEditor {
     // in a test: again from where it began. Else the step looked at, or the last one tried from
     fun testFromHere() {
         if (!here) return
-        if (testing) return test(start)
         val room = DungeonUtils.currentRoom ?: return
         val list = WaypointStore.editable(room) ?: return
-        val last = start?.step
-        val w = WaypointEditor.stepAtTarget(room, list) ?: last?.let { s -> list.firstOrNull { it.order != null && it.route == route && it.blockPos == s.blockPos } }
+        // its route may have another name by now
+        val last = start?.step?.let { s -> list.firstOrNull { it.order != null && it.route == route && it.type == s.type && it.blockPos == s.blockPos } }
+        if (testing) return test(start?.let { s -> last?.let { Start(it, s.at, s.yaw) } })
+        val w = WaypointEditor.stepAtTarget(room, list) ?: last
         if (w == null) EngineerClient.msg("§7Look at a step of the route to try it from there.") else testFrom(w)
     }
 

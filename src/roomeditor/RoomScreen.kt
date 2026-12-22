@@ -209,7 +209,11 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
 
     private fun edit(pack: RoomPack, route: String?) {
         mc.gui.setScreen(null)
-        if (here) { RoomEditor.route = route; return }
+        if (here) {
+            if (RoomEditor.testing) RoomEditor.toggleTest()
+            RoomEditor.route = route
+            return
+        }
         val all = RoomVariants.variants(pack, room)
         // from a door that shows this route, if one does
         RoomEditor.open(room, all.firstOrNull { route != null && (RoomEditor.assigned(room, it.key) ?: RoomEditor.assigned(room, it.door.key)) == route } ?: all.first(), route)

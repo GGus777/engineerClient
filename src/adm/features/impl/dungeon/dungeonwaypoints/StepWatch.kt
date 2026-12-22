@@ -35,6 +35,8 @@ internal object StepWatch {
     // the start of a try: you are about to be put at the door
     fun quiet() { quietUntil = System.currentTimeMillis() + 1000; heldAt = null; SecretWaypoints.forget() }
     fun isQuiet() = System.currentTimeMillis() < quietUntil
+    // you are there: what you do counts from now on
+    fun settled() { quietUntil = minOf(quietUntil, System.currentTimeMillis() + 100) }
     // gone back by hand: the step you stand on doesn't count until you leave
     fun hold() { heldAt = mc.player?.position() }
 
@@ -105,8 +107,9 @@ internal object StepWatch {
     }
 
     fun onBlock(pos: BlockPos, old: BlockState, updated: BlockState) {
-        if (watches.isEmpty() || old.isAir == updated.isAir || !mc.isSameThread) return
+        if (watches.isEmpty() && broke.isEmpty() || old.isAir == updated.isAir || !mc.isSameThread) return
         if (!look()) return
+        // also after the last step, with nothing left to watch
         if (old.isAir) return cameBack(pos)
         val feet = mc.player?.position() ?: return
         val here = room ?: return

@@ -15,6 +15,7 @@ import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.SecretWaypoints
 import com.engineerclient.dungeonpack.pack.Rot
 import com.engineerclient.dungeonpack.pack.Tile
+import io.github.aeterna.gui.HudVersions
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import java.util.IdentityHashMap
 
@@ -36,6 +37,8 @@ object RouteView {
     // One for each room: a teammate's find elsewhere must not have the room you are in built again
     private class View {
         var revision = -1
+        // a room is told apart only once its chunk is read
+        var name: String? = null
         var came: Came? = null
         var edited: String? = null
         var plan: RoomPlan? = null
@@ -110,14 +113,16 @@ object RouteView {
         val pack = DungeonWaypoints.editPackId
         val revision = WaypointStore.revision
         val c = if (plan != null) null else came[room]
-        if (revision == v.revision && c === v.came && plan === v.plan && edited == v.edited && pack == v.pack && (v.settled || System.currentTimeMillis() < (c?.retryMs ?: 0L))) return v
-        v.revision = revision; v.came = c; v.plan = plan; v.edited = edited; v.pack = pack
-        val lists = room.data?.name?.let { WaypointStore.lists(it) }.orEmpty()
+        val name = room.data?.name
+        if (revision == v.revision && name == v.name && c === v.came && plan === v.plan && edited == v.edited && pack == v.pack && (v.settled || System.currentTimeMillis() < (c?.retryMs ?: 0L))) return v
+        v.revision = revision; v.name = name; v.came = c; v.plan = plan; v.edited = edited; v.pack = pack
+        val lists = name?.let { WaypointStore.lists(it) }.orEmpty()
         val routes = lists.any { (_, l) -> l.any { it.route != null } }
         val variant = if (plan != null) plan.variant.key else if (routes) c?.let { variantOf(room, it) } else null
         v.route = edited
         v.packs = lists.map { it.first }
-        v.named = null
+        val was = v.named
+        v.named = null; v.namedPack = ""; v.namedAt = 0; v.namedOf = 0
         val shown = lists.map { (id, l) ->
             val own = if (plan == null) chosen[room]?.takeIf { it.pack == id }?.route?.takeIf { n -> l.any { it.route == n } } else null
             val r = if (plan != null && id == pack) edited else own ?: RouteRules.pick(l, variant)
@@ -130,6 +135,8 @@ object RouteView {
             l.filter { RouteRules.shows(it, r) }
         }
         v.shown = shown
+        // found while drawing: the Route HUD looks again
+        if (v.named != was) HudVersions.dataChanged()
         v.settled = !routes || c == null || c.known
         return v
     }

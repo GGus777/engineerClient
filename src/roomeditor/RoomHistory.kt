@@ -10,6 +10,7 @@ data class RoomState(val waypoints: List<DungeonWaypoint>, val drafts: Map<Strin
     // what one edit did, in a few words
     fun editTo(after: RoomState): String = when {
         waypoints != after.waypoints -> WaypointRules.edit(waypoints, after.waypoints)
+        drafts.keys != after.drafts.keys && drafts.size == after.drafts.size -> "the name of a route"
         drafts.keys != after.drafts.keys -> if (after.drafts.size > drafts.size) "a route added" else "a route removed"
         else -> "the doors of a route"
     }

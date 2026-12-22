@@ -36,14 +36,17 @@ object NextStep {
 
     // a try that starts at a step: what comes before it is done
     fun startAt(room: String, list: List<DungeonWaypoint>, start: DungeonWaypoint) {
+        var last: DungeonWaypoint? = null
         for (w in RouteRules.steps(list, start.route ?: return)) {
             if (w.isSecret || w.type?.warps == true) {
                 w.isClicked = true
                 if (w.isSecret) for (l in WaypointRules.linked(list.filter { RouteRules.shows(it, start.route) }, w)) l.isClicked = true
             }
+            // a walk point is no step of its own
+            if (w.type != WaypointType.WALK) last = w
             if (w === start) break
         }
-        reached(room, start)
+        reached(room, last ?: return)
     }
 
     fun clear() { hits.clear(); ways.clear() }

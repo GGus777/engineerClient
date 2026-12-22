@@ -18,6 +18,7 @@ import net.minecraft.world.entity.Relative
 import net.minecraft.world.level.block.AbstractSkullBlock
 import net.minecraft.world.level.block.ChestBlock
 import net.minecraft.world.level.block.LeverBlock
+import net.minecraft.world.level.block.TrappedChestBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
 
@@ -61,14 +62,15 @@ object SecretWaypoints {
     private fun land(to: Vec3) {
         if (!DungeonUtils.inClear || RoomEditor.editing) return
         // put at the start of a try
-        if (StepWatch.isQuiet()) return
+        if (StepWatch.isQuiet()) return StepWatch.settled()
         val now = System.currentTimeMillis()
         // pulled back, leapt or a short teleport: no etherwarp
         if (!aims.waits(now)) return StepWatch.arrive(to)
         val aimed = aims.landed(to, now)
         // on it whatever was aimed at: the server casts from where it has you
         val hit = warpAt(BlockPos.containing(to.x, to.y - 0.9, to.z)) ?: aimed?.let(::warpAt) ?: return StepWatch.arrive(to)
-        if (aimed == null) aims.answered()
+        // put back where you already were: the one sent since is still on its way
+        if (aimed == null && !hit.second.isClicked) aims.answered()
         hit.second.isClicked = true
         hit.first.data?.name?.let { NextStep.reached(it, hit.second) }
         WaypointStore.changed()
@@ -81,14 +83,14 @@ object SecretWaypoints {
         val ways = WaypointView.ways(room)
         val next = ways.map { (way, list) -> way.next(list) }
         return (there.firstOrNull { w -> next.any { it === w } }
-            ?: there.firstOrNull { w -> !w.isClicked && ways.all { (_, list) -> StepSignals.counts(w, null, list) } }
-            ?: there.firstOrNull())?.let { room to it }
+            ?: there.firstOrNull { w -> !w.isClicked && ways.all { (_, list) -> StepSignals.counts(w, null, NextStep.steps(list)) } }
+            ?: there.firstOrNull { it.isClicked })?.let { room to it }
     }
 
     internal fun onClick(pos: BlockPos) = mc.execute {
         val taken = pickup(pos, SecretKind.CLICKED) { 0 }
         // one that took nothing is answered too
-        if (DungeonUtils.inClear && !RoomEditor.editing && mc.level?.getBlockState(pos)?.block is ChestBlock) chests.add(pos.immutable(), taken, System.currentTimeMillis())
+        if (DungeonUtils.inClear && !RoomEditor.editing && mc.level?.getBlockState(pos)?.block.let { it is ChestBlock && it !is TrappedChestBlock }) chests.add(pos.immutable(), taken, System.currentTimeMillis())
     }
 
     // a locked chest still holds its secret
@@ -97,7 +99,10 @@ object SecretWaypoints {
         for (t in all) {
             t.hit.isClicked = false
             for (w in t.with) w.isClicked = false
-            t.room.data?.name?.let { NextStep.refused(it, t.hit) }
+            val name = t.room.data?.name ?: continue
+            // another route may have been picked since
+            for ((_, list) in WaypointStore.lists(name)) RouteRules.giveBack(list, t.hit)
+            NextStep.refused(name, t.hit)
         }
         if (all.isNotEmpty()) WaypointStore.changed()
     }

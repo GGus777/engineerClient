@@ -101,6 +101,28 @@ class RouteToolsTest {
         assertEquals(listOf(l[4], l[5]), way.undone(l), "the secret before it doesn't come back at the end")
     }
 
+    @Test fun aTryFromAWalkPointLeavesNothingBehind() {
+        val l = route(ETHERWARP, BREAK, SECRET, WALK, CRYPT)
+        NextStep.startAt("Admin", l, l[3])
+        assertSame(l[4], NextStep.way("Admin", "a", "A").next(l))
+        NextStep.clear()
+        val first = route(WALK, CRYPT)
+        NextStep.startAt("Admin", first, first[0])
+        assertSame(first[1], NextStep.way("Admin", "a", "A").next(first))
+    }
+
+    @Test fun aLockedChestIsGivenBackOnTheRoutePickedSince() {
+        val l = route(SECRET, SECRET, CRYPT)
+        l[2] = l[2].copy(link = l[0].blockPos)
+        RouteRules.duplicate(l, "A", "B")
+        l[0].isClicked = true
+        l[1].isClicked = true
+        RouteRules.carryTaken(l, "B")
+        RouteRules.giveBack(l, l[0])
+        assertEquals(listOf(false, true, false), RouteRules.steps(l, "B").map { it.isClicked }, "the other chest stays taken")
+        assertTrue(l[0].isClicked, "its own route is the caller's")
+    }
+
     @Test fun coverCountsEachSecretOnce() {
         val l = route(SECRET, ETHERWARP)
         l += wp(20)
@@ -117,12 +139,15 @@ class RouteToolsTest {
     @Test fun coverWithoutKnownPlacesCountsSecretWaypoints() {
         val c = RouteCover.cover(route(SECRET, SECRET, SECRET, CRYPT), "A", 2, null)
         assertEquals(2 to null, c.covered to c.missing)
+        val lever = route(SECRET, CRYPT).also { it += wp(9, SECRET, SecretKind.LEVER) }
+        assertEquals(1, RouteCover.cover(lever, "A", 2, null).covered, "a lever is no secret")
     }
 
     @Test fun placesAreOnlyUsedWhereAllAreKnown() {
         assertNotNull(RouteCover.sitesOf("Atlas", 6))
         assertNull(RouteCover.sitesOf("Boulder", 3))
         assertNull(RouteCover.sitesOf("no such room", 1))
+        for ((room, n) in listOf("Lava_Pit" to 3, "Mini_Rail_Track" to 3, "Rare_Overgrown" to 3, "Three_Floors" to 1, "Redstone_Key" to 3)) assertNotNull(RouteCover.sitesOf(room, n), room)
     }
 
     @Test fun aSecondPressTakesTheMarkBack() {
