@@ -70,7 +70,8 @@ object RouteView {
     // the edit pack's
     fun routeOf(room: DungeonRoom): String? { resolve(room); return route }
 
-    fun namedIn(room: DungeonRoom): String? { resolve(room); return named }
+    // as of the last frame the room was drawn: for the HUD's state hash, which may not read a clock
+    fun namedIn(room: DungeonRoom): String? = if (room === forRoom) named else null
 
     // the door and build you came in by, as routes are given to; null = not known
     fun entryOf(room: DungeonRoom): String? = came[room]?.let { variantOf(room, it) }

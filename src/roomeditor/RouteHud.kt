@@ -27,7 +27,7 @@ internal object RouteHud {
         val room = DungeonUtils.currentRoom ?: return 0L
         if (DungeonWaypoints.hideWhenDone && room.checkmark == MapCheckmark.GREEN) return 0L
         val route = RouteView.namedIn(room) ?: return 0L
-        val next = if (RouteView.namedPack == DungeonWaypoints.editPackId) WaypointView.nextStep(room) else null
+        val next = if (RouteView.namedPack == DungeonWaypoints.editPackId) WaypointView.nextDrawn(room) else null
         if (route != forRoute || next !== forNext || RouteView.namedAt != forAt || RouteView.namedOf != forOf || line.isEmpty()) {
             forRoute = route; forNext = next; forAt = RouteView.namedAt; forOf = RouteView.namedOf
             line = line(route, forAt, forOf, next)

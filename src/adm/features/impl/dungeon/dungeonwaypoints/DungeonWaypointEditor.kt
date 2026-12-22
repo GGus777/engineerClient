@@ -121,6 +121,9 @@ internal object WaypointView {
     // the edit pack's, numbered as shown; null = no more, or not highlighted
     fun nextStep(room: DungeonRoom): DungeonWaypoint? { visible(room); return ownNext }
 
+    // as of the last frame
+    fun nextDrawn(room: DungeonRoom): DungeonWaypoint? = if (room === this.room) ownNext else null
+
     fun source(room: DungeonRoom) = RouteView.shown(room)
 
     // each pack's route with what it shows
