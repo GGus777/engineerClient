@@ -24,9 +24,9 @@ internal object RoomBar {
 
     private fun next(room: String, list: List<DungeonWaypoint>, route: String?): String = with(DungeonWaypoints) {
         val name = nextCustom ?: waypointType.label
-        if (route == null || waypointType == WaypointType.WALK || !numbered(waypointType, nextCustom)) return "§7Next §f$name"
+        if (route == null || !numbered(waypointType, nextCustom)) return "§7Next §f$name"
         val at = RoomEditor.insertPlace(room, list)
-        val number = WaypointRules.numberAt(list, route, at)
-        "§7Next §b$number §f$name" + if (at == null) "" else " §e(inserting, ${RoomEditor.keyName(RoomEditorModule.insertKey)}: stop)"
+        val number = if (waypointType == WaypointType.WALK) "" else "§b${WaypointRules.numberAt(list, route, at)} "
+        "§7Next $number§f$name" + if (at == null) "" else " §e(inserting, ${RoomEditor.keyName(RoomEditorModule.insertKey)}: stop)"
     }
 }

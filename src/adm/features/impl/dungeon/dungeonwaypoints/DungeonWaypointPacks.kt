@@ -50,9 +50,6 @@ internal object WaypointStore {
     private fun state(room: String, list: List<DungeonWaypoint>) = RoomState(ArrayList(list), RoomEditor.draftsOf(room))
     private fun history(room: String, list: List<DungeonWaypoint>) = histories.getOrPut(DungeonWaypoints.editPackId to room) { RoomHistory(state(room, list)) }
 
-    // a route without steps came or went: nothing to undo, but the states to come hold it
-    fun draftsChanged(room: String) { editable(room)?.let { history(room, it).rebase(state(room, it)) } }
-
     // what was undone or done again; null = nothing to
     fun undo(room: String, redo: Boolean): String? {
         val list = editable(room) ?: return null
@@ -63,9 +60,10 @@ internal object WaypointStore {
         list.clear()
         list.addAll(to.waypoints)
         RoomEditor.restoreDrafts(room, to.drafts)
-        RoomEditor.onEdit(room, before.waypoints, to.waypoints)
+        RoomEditor.onEdit(room, before.waypoints, to.waypoints, again = redo)
+        RoomEditor.checkRoute()
         roomEdited(room)
-        return if (redo) WaypointRules.edit(before.waypoints, to.waypoints) else WaypointRules.edit(to.waypoints, before.waypoints)
+        return if (redo) before.editTo(to) else to.editTo(before)
     }
 
     fun waypointCount(packId: String): Int = packs[packId]?.values?.sumOf { it.size } ?: -1
@@ -131,6 +129,7 @@ internal object WaypointStore {
             merged = rooms
             histories.clear()
             loadedStamp = stamp
+            RoomEditor.onReload { pack, room, route -> loaded[pack]?.get(room)?.any { it.route == route } == true }
             changed()
             true
         }
@@ -157,6 +156,7 @@ internal object WaypointStore {
             return false
         }
         if (!WaypointPackFileUtils.delete(name)) return false
+        withContext(client) { RoomEditor.moveDrafts(name, null) }
         settle(DungeonWaypoints.selectedPackIds.filter { it != name }, DungeonWaypoints.editPackId.takeIf { it != name } ?: "")
         load()
         return true
@@ -164,6 +164,7 @@ internal object WaypointStore {
 
     suspend fun renamePack(from: String, to: String): Boolean {
         if (!WaypointPackFileUtils.rename(from, to)) return false
+        withContext(client) { RoomEditor.moveDrafts(from, to) }
         val edit = DungeonWaypoints.editPackId
         settle(DungeonWaypoints.selectedPackIds.map { if (it == from) to else it }, if (edit == from) to else edit)
         load()

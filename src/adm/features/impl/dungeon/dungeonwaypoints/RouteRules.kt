@@ -50,15 +50,15 @@ object RouteRules {
         return if (i < 0) null else steps.size - 1 - i
     }
 
-    // the same place after an edit: only steps added or removed behind it count
-    fun stepsAfterEdit(before: List<DungeonWaypoint>, after: List<DungeonWaypoint>, route: String, tail: Int): Int {
+    // the same place after an edit: only steps added or removed behind it count. inserted = one added right there was put in, not brought back
+    fun stepsAfterEdit(before: List<DungeonWaypoint>, after: List<DungeonWaypoint>, route: String, tail: Int, inserted: Boolean): Int {
         val a = steps(before, route); val b = steps(after, route)
         val place = a.size - tail
         val changed = a.indices.firstOrNull { it >= b.size || a[it].blockPos != b[it].blockPos } ?: a.size
-        return (if (changed > place || changed == place && b.size < a.size) tail + b.size - a.size else tail).coerceIn(0, b.size)
+        return (if (changed > place || changed == place && !(inserted && b.size > a.size)) tail + b.size - a.size else tail).coerceIn(0, b.size)
     }
 
-    fun placeBefore(list: List<DungeonWaypoint>, route: String, tail: Int): Int = steps(list, route).size - tail + 1
+    fun placeBefore(list: List<DungeonWaypoint>, route: String, tail: Int): Int = (steps(list, route).size - tail + 1).coerceAtLeast(1)
 
     // every waypoint without a route -> one route, in list order
     fun adopt(list: MutableList<DungeonWaypoint>, route: String, numbered: (DungeonWaypoint) -> Boolean = { WaypointRules.numbered(it.type) }) {

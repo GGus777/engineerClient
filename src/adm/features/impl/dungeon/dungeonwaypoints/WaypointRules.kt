@@ -38,12 +38,13 @@ object WaypointRules {
     fun numberAt(list: List<DungeonWaypoint>, route: String, at: Int?): Int =
         RouteRules.steps(list, route).let { if (at == null) it else it.take(at - 1) }.count { it.type != WaypointType.WALK } + 1
 
-    // to in w's place in the list. What was linked to a moved secret follows it, unless another secret it sees is still there
-    fun move(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, to: DungeonWaypoint): Boolean {
+    // to in w's place in the list. What was linked to a moved secret follows it, unless another secret it sees is still there.
+    // others = what other packs show
+    fun move(list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, to: DungeonWaypoint, others: List<DungeonWaypoint> = emptyList()): Boolean {
         val i = list.indexOfFirst { it === w }
         if (i < 0) return false
         list[i] = to
-        if (!w.isSecret) return true
+        if (!w.isSecret || others.any { it.isSecret && it.blockPos == w.blockPos }) return true
         fun together(a: DungeonWaypoint, b: DungeonWaypoint) = a.route == null || b.route == null || a.route == b.route
         val left = list.filter { it.isSecret && it.blockPos == w.blockPos }
         list.replaceAll { x -> if (x.link == w.blockPos && together(x, w) && left.none { together(x, it) }) x.copy(link = to.blockPos) else x }

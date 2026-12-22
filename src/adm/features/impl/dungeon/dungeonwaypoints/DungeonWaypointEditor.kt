@@ -274,7 +274,9 @@ internal object WaypointEditor {
             blockPos = rel, aabb = if (fitted) room.getRelativeAABB(blockBox(pos)) else w.aabb,
             secretKind = if (w.isSecret) secretKindAt(pos) ?: w.secretKind else w.secretKind,
         )
-        if (!WaypointRules.move(own, w, to)) return modMessage("§cYour waypoints changed meanwhile, try again.")
+        val others = WaypointView.active(room).filter { o -> own.none { it === o } }
+        if (!WaypointRules.move(own, w, to, others)) return modMessage("§cYour waypoints changed meanwhile, try again.")
+        if (w.isSecret && others.any { it.link == w.blockPos } && others.none { it.isSecret && it.blockPos == w.blockPos }) modMessage("§eAnother active pack has a waypoint linked to this secret: that link stays where it was.")
         WaypointStore.roomEdited(room)
     }
 
