@@ -96,12 +96,16 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
 
     // at = where its part starts in the list
     private fun title(g: GuiGraphicsExtractor, key: String, title: String, closed: Boolean, x: Int, y: Int, w: Int, stuck: Boolean, at: Int) {
-        if (stuck) g.fill(x, y, x + w, y + TITLE_H, 0xFF121216.toInt())
+        // from a little above: scaled, the cut lets a line of the photos through
+        if (stuck) g.fill(x, y - 2, x + w, y + TITLE_H, 0xFF121216.toInt())
         // folded from further down, the list stays on it
         val hot = area(x, y, w, TITLE_H) { if (search.isBlank()) { scroll = min(scroll, at); keep(view.fold(key)) } }
-        val text = (if (closed) "▸ " else "▾ ") + "§l$title"
-        g.text(font, text, x, y + 3, if (hot) ACCENT else -1)
-        g.fill(x + font.width(text) + 6, y + 7, x + w, y + 8, if (hot) 0x60FFFFFF else 0x30FFFFFF)
+        val color = if (hot) ACCENT else -1
+        // the font's own arrows are hardly seen
+        for (i in 0..3) if (closed) g.fill(x + 2 + i, y + 3 + i, x + 3 + i, y + 10 - i, color) else g.fill(x + i, y + 5 + i, x + 7 - i, y + 6 + i, color)
+        val text = "§l$title"
+        g.text(font, text, x + 11, y + 3, color)
+        g.fill(x + font.width(text) + 17, y + 7, x + w, y + 8, if (hot) 0x60FFFFFF else 0x30FFFFFF)
     }
 
     // where the rooms begin under it
