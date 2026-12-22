@@ -59,7 +59,7 @@ object DungeonWaypoints : Module(
 
     private val editorHud by HUD("Editor HUD", "The waypoint you're placing or looking at. In the Room Editor also the route, the next step's number and the Dungeonbreaker's mode.", false) {
         EditorHud.draw(this, it)
-    }.withStateHash { EngineerHudCache.tickWhile((editing || RoomEditor.here) && DungeonUtils.currentRoom != null) }
+    }.withStateHash { EngineerHudCache.tickWhile(RoomEditor.here || editing && DungeonUtils.currentRoom != null) }
 
     private val settingsDropDown by DropdownSetting("Next Waypoint Settings", desc = "Shows settings for the next waypoint you place.")
     var waypointType by SelectorSetting("Waypoint Type", WaypointType.NONE, desc = "The type of waypoint you want to place.").withDependency { settingsDropDown }

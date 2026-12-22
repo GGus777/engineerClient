@@ -34,11 +34,13 @@ class RoomHistoryTest {
         assertEquals(listOf(4, 3, null), List(3) { h.undo() })
     }
 
-    @Test fun rebaseIsNoStep() {
-        val h = RoomHistory(0)
-        h.edited(1)
-        h.rebase(7)
-        h.edited(8)
-        assertEquals(listOf(7, 0), listOf(h.undo(), h.undo()))
+    @Test fun routesWithoutStepsAreEditsToo() {
+        val none = RoomState(emptyList(), emptyMap())
+        val route = RoomState(emptyList(), mapOf("A" to RouteDraft()))
+        val door = RoomState(emptyList(), mapOf("A" to RouteDraft(setOf("0,0,N"))))
+        assertEquals(listOf("a route added", "the doors of a route", "a route removed"), listOf(none.editTo(route), route.editTo(door), door.editTo(none)))
+        val h = RoomHistory(none)
+        for (s in listOf(route, door, none)) h.edited(s)
+        assertEquals(door, h.undo(), "back with its door")
     }
 }

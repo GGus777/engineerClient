@@ -159,6 +159,15 @@ class WaypointRulesTest {
         assertEquals(1, l[1].link?.x)
     }
 
+    @Test fun linkStaysWithAnotherPacksSecret() {
+        val l = route(WaypointType.SECRET, WaypointType.BAT_KILL)
+        l[1] = l[1].copy(link = l[0].blockPos)
+        val to = l[0].copy(blockPos = BlockPos(50, 70, 0))
+        assertTrue(WaypointRules.move(l, l[0], to, others = listOf(wp(1, WaypointType.SECRET))))
+        assertEquals(listOf(50, 2), xs(l))
+        assertEquals(1, l[1].link?.x)
+    }
+
     @Test fun nextNumberLeavesWalkPointsOut() {
         val l = route(WaypointType.ETHERWARP, WaypointType.WALK, WaypointType.SECRET)
         assertEquals(3, WaypointRules.numberAt(l, "A", null))

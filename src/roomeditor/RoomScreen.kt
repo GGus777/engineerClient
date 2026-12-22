@@ -123,7 +123,8 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
                 if (deleting != name) { deleting = name; return@button }
                 deleting = null
                 RoomEditor.forgetDraft(room, name)
-                if (list.removeIf { it.route == name }) WaypointStore.roomEdited(room)
+                list.removeIf { it.route == name }
+                WaypointStore.roomEdited(room)
                 if (RoomEditor.route == name) RoomEditor.route = null
             }
             y += BUTTON_H + 2

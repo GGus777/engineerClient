@@ -34,6 +34,8 @@ object RoomEditor {
     // steps go before the last [tail] ones of the route
     private class Insert(val pack: String, val room: String, val route: String, val tail: Int)
     @Volatile private var insert: Insert? = null
+    // the edit now being made is a step put there
+    private var inserted = false
     // the next middle click puts it there
     @Volatile var moving: DungeonWaypoint? = null
 
@@ -61,7 +63,7 @@ object RoomEditor {
     fun routes(room: String): List<String> = (WaypointStore.editable(room)?.let(RouteRules::names).orEmpty() + drafts(room)?.keys.orEmpty()).distinct()
 
     fun newRoute(room: String, name: String) {
-        if (name !in routes(room)) { draft(room, name); WaypointStore.draftsChanged(room) }
+        if (name !in routes(room)) { draft(room, name); WaypointStore.roomEdited(room) }
         route = name
     }
 
@@ -75,11 +77,32 @@ object RoomEditor {
         WaypointStore.roomEdited(room)
     }
 
-    fun forgetDraft(room: String, name: String) { if (drafts(room)?.remove(name) != null) WaypointStore.draftsChanged(room) }
+    fun forgetDraft(room: String, name: String) { drafts(room)?.remove(name) }
+
+    // to null = the pack is gone
+    internal fun moveDrafts(from: String, to: String?) {
+        for (key in allDrafts.keys.filter { it.first == from }) allDrafts.remove(key)?.let { if (to != null) allDrafts[to to key.second] = it }
+    }
+
+    // packs were read again: a route that has steps there holds its own doors
+    internal fun onReload(hasSteps: (pack: String, room: String, route: String) -> Boolean) {
+        insert = null
+        moving = null
+        for ((key, drafts) in allDrafts) drafts.keys.removeIf { hasSteps(key.first, key.second, it) }
+        checkRoute()
+    }
+
+    // the route edited may be gone with an undo or a pack
+    internal fun checkRoute() {
+        val room = plan?.name ?: return
+        if (route != null && route !in routes(room)) route = null
+    }
 
     // w as the next step of a route (null = no route), or where steps are being inserted
     fun addStep(room: String, list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, name: String?, numbered: Boolean) {
-        RouteRules.add(list, w, name, numbered, insertPlace(room, list).takeIf { name == insert?.route })
+        val at = insertPlace(room, list).takeIf { numbered && name == insert?.route }
+        RouteRules.add(list, w, name, numbered, at)
+        inserted = at != null
         settleDraft(room, list, name ?: return)
     }
 
@@ -118,10 +141,12 @@ object RoomEditor {
     }
 
     // WaypointStore, on every edit: the place steps are inserted at stays where it was
-    internal fun onEdit(room: String, before: List<DungeonWaypoint>, after: List<DungeonWaypoint>) {
+    internal fun onEdit(room: String, before: List<DungeonWaypoint>, after: List<DungeonWaypoint>, again: Boolean = false) {
+        val added = inserted || again
+        inserted = false
         val i = insert ?: return
         if (i.room != room || i.pack != DungeonWaypoints.editPackId) return
-        val tail = RouteRules.stepsAfterEdit(before, after, i.route, i.tail)
+        val tail = RouteRules.stepsAfterEdit(before, after, i.route, i.tail, added)
         insert = if (tail == 0) null else Insert(i.pack, i.room, i.route, tail)
     }
 
