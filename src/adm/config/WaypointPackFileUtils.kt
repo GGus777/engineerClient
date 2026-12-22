@@ -65,8 +65,8 @@ object WaypointPackFileUtils {
         }
     }
 
-    internal fun saveLater(name: String, waypoints: Map<String, List<DungeonWaypoint>>) {
-        AdmMod.scope.launch(io) { if (backup(name)) write(name, waypoints) }
+    internal fun saveLater(name: String, waypoints: Map<String, List<DungeonWaypoint>>, written: () -> Unit) {
+        AdmMod.scope.launch(io) { if (backup(name)) { write(name, waypoints); written() } }
     }
 
     // the pack as it was before the day's first edit, in backups/

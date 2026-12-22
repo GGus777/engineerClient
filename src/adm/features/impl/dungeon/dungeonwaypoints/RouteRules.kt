@@ -1,6 +1,7 @@
 package com.adm.features.impl.dungeon.dungeonwaypoints
 
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
+import java.util.IdentityHashMap
 
 // Routes of one room's waypoints. No room record in a pack: each waypoint of a route carries the route's own data (entries, fallback), so export and
 // sharing keep it and packs without routes stay as they were. Waypoints without a route always show. Pure.
@@ -50,8 +51,9 @@ object RouteRules {
         if (i < 0) return false
         list.removeAt(i)
         val route = w.route ?: return true
-        var n = 0
-        val order = list.filter { it.route == route }.sortedBy { it.order ?: Int.MAX_VALUE }.associateWith { ++n }
+        // by identity: an imported pack may hold two equal steps
+        val order = IdentityHashMap<DungeonWaypoint, Int>()
+        for (step in list.filter { it.route == route }.sortedBy { it.order ?: Int.MAX_VALUE }) order[step] = order.size + 1
         list.replaceAll { if (it.route == route) it.copy(order = order[it]) else it }
         return true
     }

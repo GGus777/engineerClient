@@ -1,5 +1,6 @@
 package com.engineerclient.p3sim
 
+import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.EngineerClient
 import com.engineerclient.EngineerClient.mc
 import com.engineerclient.index
@@ -676,7 +677,7 @@ object SimActions {
                 }
             }
             "practiceRestart" -> if (Sim.isHost(p)) Practice.restart() else Sim.note("Practice is the host's: their start, jobs and checkpoints.")
-            "stop" -> {
+            "stop" -> if (!RoomEditor.active) {
                 if (!Sim.isHost(p)) Sim.everyone { Sim.note("§f$who§7 stopped the run.") }
                 Fight.end()
             }

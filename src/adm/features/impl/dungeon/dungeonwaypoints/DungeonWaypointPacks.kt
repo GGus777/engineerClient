@@ -1,12 +1,15 @@
 package com.adm.features.impl.dungeon.dungeonwaypoints
 
 import com.adm.AdmMod
+import com.adm.AdmMod.mc
 import com.adm.config.WaypointPackFileUtils
 import com.adm.config.settlePackSelection
 import com.adm.features.ModuleManager
 import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints.DungeonWaypoint
 import com.adm.features.impl.dungeon.map.tile.DungeonRoom
 import com.adm.utils.modMessage
+import com.engineerclient.EngineerClient
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
@@ -18,6 +21,10 @@ internal object WaypointStore {
     @Volatile private var packs: MutableMap<String, PackRooms> = LinkedHashMap()
     @Volatile private var merged: HashMap<String, ArrayList<DungeonWaypoint>> = HashMap()
     private val version = AtomicInteger()
+    // room edits made; a load that read the files before one of them starts over
+    private val edits = AtomicInteger()
+    // packs and selection change on the client thread only
+    private val client by lazy { mc.asCoroutineDispatcher() }
     @Volatile private var loadedStamp: List<Long>? = null
 
     val revision: Int get() = version.get()
@@ -25,7 +32,8 @@ internal object WaypointStore {
 
     fun changed() { version.incrementAndGet() }
 
-    fun roomWaypoints(room: DungeonRoom): List<DungeonWaypoint>? = merged[room.data?.name ?: return null]
+    // selected packs that have the room
+    fun lists(room: String): List<Pair<String, List<DungeonWaypoint>>> = DungeonWaypoints.selectedPackIds.mapNotNull { id -> packs[id]?.get(room)?.let { id to it } }
 
     fun editable(room: DungeonRoom): MutableList<DungeonWaypoint>? {
         return editable(room.data?.name ?: return null)
@@ -39,13 +47,17 @@ internal object WaypointStore {
     fun roomEdited(room: DungeonRoom) { roomEdited(room.data?.name ?: return) }
 
     fun roomEdited(name: String) {
+        val packId = DungeonWaypoints.editPackId
+        // not read (pack just switched): saving would replace the file with nothing
+        if (!loaded || packs[packId] == null) { EngineerClient.logger.warn("[WAYPOINTS][SAVE_SKIPPED] pack=$packId room=$name loaded=$loaded"); return }
+        edits.incrementAndGet()
         val list = ArrayList<DungeonWaypoint>()
         for (id in DungeonWaypoints.selectedPackIds) packs[id]?.get(name)?.let { list.addAll(it) }
         for (waypoint in list) waypoint.isClicked = false
         if (list.isEmpty()) merged.remove(name) else merged[name] = list
         changed()
-        val packId = DungeonWaypoints.editPackId
-        WaypointPackFileUtils.saveLater(packId, editPackCopy())
+        val selected = DungeonWaypoints.selectedPackIds.toList()
+        WaypointPackFileUtils.saveLater(packId, editPackCopy()) { loadedStamp = WaypointPackFileUtils.stamp(selected) }
     }
 
     fun editPackCopy(): PackRooms {
@@ -67,19 +79,29 @@ internal object WaypointStore {
     }
 
     suspend fun load() {
+        while (!loadOnce()) Unit
+    }
+
+    // false = a room was edited meanwhile (its save is queued before the next read)
+    private suspend fun loadOnce(): Boolean {
         val selected = settle()
+        val before = edits.get()
         val (loaded, stamp) = withContext(WaypointPackFileUtils.io) {
             LinkedHashMap<String, PackRooms>().also { for (id in selected) it[id] = WaypointPackFileUtils.read(id) } to
                 WaypointPackFileUtils.stamp(selected)
         }
-        loadedStamp = stamp
         val rooms = HashMap<String, ArrayList<DungeonWaypoint>>()
         for (id in selected) loaded[id]?.forEach { (room, list) ->
             if (list.isNotEmpty()) rooms.getOrPut(room) { ArrayList() }.addAll(list)
         }
-        packs = loaded
-        merged = rooms
-        changed()
+        return withContext(client) {
+            if (edits.get() != before) return@withContext false
+            packs = loaded
+            merged = rooms
+            loadedStamp = stamp
+            changed()
+            true
+        }
     }
 
     suspend fun createPack(name: String): Boolean {
@@ -133,7 +155,7 @@ internal object WaypointStore {
             available,
         )
         val changed = result.selected != DungeonWaypoints.selectedPackIds || result.edit != DungeonWaypoints.editPackId
-        if (changed) {
+        if (changed) withContext(client) {
             DungeonWaypoints.selectedPackIds = result.selected.toMutableList()
             DungeonWaypoints.editPackId = result.edit
         }

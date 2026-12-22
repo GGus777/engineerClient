@@ -1,5 +1,6 @@
 package com.engineerclient.p3sim
 
+import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.EngineerClient
 import com.google.gson.GsonBuilder
 import com.adm.utils.skyblock.dungeon.DungeonClass
@@ -158,9 +159,10 @@ object Practice {
         launch(Setup("Custom", s, at, jobs, checkpoints.toList()))
     }
 
-    private fun launch(set: Setup) { setup = set; launch(set.name, set.section) }
+    private fun launch(set: Setup) { if (RoomEditor.active) return; setup = set; launch(set.name, set.section) }
 
     private fun launch(m: String, s: Int) {
+        if (RoomEditor.active) return
         mode = m; section = s
         tasks = emptyList(); ticks = 0; endTicks = -1
         // last try's times (incl. Section Time) cleared at once, not after start timer

@@ -78,12 +78,12 @@ object RoomVariants {
         doors(design, pack).map { d -> d to d.spot(placement).let { (dx, dz) -> Math.hypot(dx + 0.5 - x, dz + 0.5 - z) } }
             .filter { it.second <= REACH }.minByOrNull { it.second }?.first
 
-    // The door between this room and the one I was in; without one (first room, leapt), the one I stand in.
-    fun doorFrom(design: RoomDesign, placement: Placement, from: List<Tile>, x: Double, z: Double, pack: DoorPack = DoorPack.bundled): RoomDoor? {
+    // The door between this room and the one I was in: I stand in it, or the map has it (warped through); without one (first room, leapt), the one I stand in.
+    fun doorFrom(design: RoomDesign, placement: Placement, from: List<Tile>, x: Double, z: Double, pack: DoorPack = DoorPack.bundled, joined: (Tile, Tile) -> Boolean): RoomDoor? {
         fun far(d: RoomDoor) = d.spot(placement).let { (dx, dz) -> Math.hypot(dx + 0.5 - x, dz + 0.5 - z) }
         val shared = doors(design, pack).filter { d ->
             val s = d.slot(placement) ?: return@filter false
-            DungeonFrame.slotTiles(s.axis, s.tx, s.tz).let { (a, b) -> a in from || b in from }
+            DungeonFrame.slotTiles(s.axis, s.tx, s.tz).let { (a, b) -> (a in from || b in from) && (far(d) <= REACH || joined(a, b)) }
         }
         return shared.minByOrNull(::far) ?: doorAt(design, placement, x, z, pack)
     }

@@ -44,7 +44,7 @@ object SecretWaypoints {
     private fun landEtherwarp(target: BlockPos) {
         if (!DungeonUtils.inClear) return
         val room = DungeonUtils.currentRoom ?: return
-        val list = WaypointStore.roomWaypoints(room)?.filter { WaypointView.shows(room, it) } ?: return
+        val list = WaypointView.active(room)
         val rel = room.getRelativeCoords(target)
         val hit = list.firstOrNull { it.type == WaypointType.ETHERWARP && it.blockPos == rel } ?: return
         hit.isClicked = true
@@ -60,7 +60,7 @@ object SecretWaypoints {
     private fun pickup(pos: BlockPos, reach: Int) {
         if (!DungeonUtils.inClear) return
         val room = DungeonUtils.currentRoom ?: return
-        val list = WaypointStore.roomWaypoints(room)?.filter { WaypointView.shows(room, it) } ?: return
+        val list = WaypointView.active(room)
         val rel = room.getRelativeCoords(pos)
         var hit: DungeonWaypoint? = null
         if (reach == 0) {

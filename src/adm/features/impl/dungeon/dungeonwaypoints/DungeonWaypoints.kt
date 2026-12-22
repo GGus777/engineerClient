@@ -4,6 +4,7 @@ import com.engineerclient.dungeon.BossWaypoints
 import com.engineerclient.hud.EngineerHudCache
 import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.roomeditor.RoomListScreen
+import com.engineerclient.roomeditor.RoomPhotos
 import com.engineerclient.roomeditor.RouteView
 import com.github.stivais.commodore.parsers.CommandParsable
 import com.mojang.blaze3d.platform.InputConstants
@@ -41,8 +42,10 @@ object DungeonWaypoints : Module(
         mc.gui.setScreen(RoomListScreen(mc.gui.screen()))
     }
 
+    val roomPhotos by BooleanSetting("Room Photos", true, desc = "Takes the Room Editor's photo of a room, without the hand and HUD, the first time you stand in it with a clear view. Kept in config/adm/room-photos.")
+
     // the Room Editor has its own edit and test modes
-    val editing: Boolean get() = if (RoomEditor.active) RoomEditor.editing else allowEdits
+    val editing: Boolean get() = if (RoomEditor.here) RoomEditor.editing else allowEdits
 
     private val editorHud by HUD("Editor HUD", "Shows information about the waypoint you're placing or looking at.", false) {
         EditorHud.draw(this, it)
@@ -108,6 +111,7 @@ object DungeonWaypoints : Module(
             RouteView.clear()
         }
         on<RoomEnterEvent> { RouteView.onEnter(room) }
+        on<TickEvent.End> { RoomPhotos.tick() }
 
         on<LocationChangeEvent> { if (DungeonUtils.inDungeons) WaypointStore.reloadIfChanged() }
 

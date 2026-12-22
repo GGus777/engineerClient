@@ -34,8 +34,7 @@ import net.minecraft.world.phys.Vec3
 
 internal object WaypointView {
     private var room: DungeonRoom? = null
-    private var builtRevision = -1
-    private var builtRoute: String? = null
+    private var builtFrom: List<DungeonWaypoint>? = null
     private var builtLong = false
     private var shown: List<DungeonWaypoint> = emptyList()
 
@@ -54,26 +53,25 @@ internal object WaypointView {
     private var labelDepth = BooleanArray(8)
 
     fun visible(room: DungeonRoom): List<DungeonWaypoint> {
-        val revision = WaypointStore.revision
-        val route = RouteView.routeOf(room)
+        val source = RouteView.shown(room)
         val noLong = hidesLong()
-        if (room === this.room && revision == builtRevision && route == builtRoute && noLong == builtLong) return shown
-        builtRoute = route
+        if (room === this.room && source === builtFrom && noLong == builtLong) return shown
+        builtFrom = source
         builtLong = noLong
         this.room = room
-        builtRevision = revision
-        val source = WaypointStore.roomWaypoints(room)
         // set: same waypoint in two packs drawn once
         val set = LinkedHashSet<DungeonWaypoint>()
-        source?.forEach { if (RouteRules.shows(it, route) && !(noLong && it.long == true)) set += it.copy(blockPos = room.getRealCoords(it.blockPos), aabb = room.getRealAABB(it.aabb)) }
+        source.forEach { if (!(noLong && it.long == true)) set += it.copy(blockPos = room.getRealCoords(it.blockPos), aabb = room.getRealAABB(it.aabb)) }
         room.waypoints = set
         shown = if (set.isEmpty()) emptyList() else set.toList()
         return shown
     }
 
-    private fun hidesLong() = DungeonWaypoints.hideLong && !RoomEditor.active
+    private fun hidesLong() = DungeonWaypoints.hideLong && !RoomEditor.here
 
-    fun shows(room: DungeonRoom, w: DungeonWaypoint): Boolean = RouteRules.shows(w, RouteView.routeOf(room)) && !(hidesLong() && w.long == true)
+    // as the packs hold them (visible = copies in world coordinates)
+    fun active(room: DungeonRoom): List<DungeonWaypoint> = RouteView.shown(room).let { l -> if (hidesLong()) l.filter { it.long != true } else l }
+    fun shows(room: DungeonRoom, w: DungeonWaypoint): Boolean = active(room).any { it === w }
 
     fun render(event: RenderExtractEvent) {
         val room = DungeonUtils.currentRoom ?: return
@@ -179,17 +177,19 @@ internal object WaypointEditor {
         if (DungeonWaypoints.allowTextEdit && mc.player?.isCrouching == true) {
             val box = room.getRelativeAABB(boxAt(pos))
             mc.gui.setScreen(TextPromptScreen("Waypoint Name") { text ->
+                mc.gui.setScreen(null)
+                // the pack may have been read again or switched while typing
+                if (WaypointStore.editable(room) !== own) return@TextPromptScreen modMessage("§cYour waypoints changed meanwhile, try again.")
                 val at = own.indexOfFirst { it === old }
                 val made = newWaypoint(rel, box, text)
                 if (old != null && at >= 0) own[at] = made.copy(route = old.route, order = old.order, entries = old.entries, fallback = old.fallback, long = old.long)
                 else RoomEditor.addStep(name, own, made, route)
                 devMessage("Added waypoint with $text at $rel")
                 WaypointStore.roomEdited(room)
-                mc.gui.setScreen(null)
             })
             return
         }
-        if (old != null && RouteRules.remove(own, old)) {
+        if (old != null && RoomEditor.removeStep(name, own, old)) {
             devMessage("Removed waypoint at $rel")
         } else {
             RoomEditor.addStep(name, own, newWaypoint(rel, room.getRelativeAABB(boxAt(pos))), route)

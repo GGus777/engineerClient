@@ -52,6 +52,8 @@ object SimServer {
     fun register() {
         AdsServer.register()
         ServerLifecycleEvents.SERVER_STARTING.register { s ->
+            // opened from the world list after a failed room: ordinary ADS
+            if (!SimWorld.opening) RoomEditor.prepare(null)
             if (isSim(s)) { RoomEditor.begin(); server = s; EngineerClient.logger.info("[p3sim] sim server starting") }
             SimWorld.opening = false
         }

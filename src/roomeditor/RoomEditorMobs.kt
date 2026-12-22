@@ -1,5 +1,6 @@
 package com.engineerclient.roomeditor
 
+import com.engineerclient.p3sim.SimServer
 import com.engineerclient.EngineerClient
 import com.engineerclient.dungeonpack.pack.BundledPacks
 import com.engineerclient.dungeonpack.pack.PackFiles
@@ -100,6 +101,7 @@ object RoomEditorMobs {
     // server thread, like clear
     fun spawn(level: ServerLevel, plan: RoomPlan, pick: Int): Int {
         clear()
+        if (!pack.isDone) { pack.thenRun { SimServer.run("room mobs") { RoomEditor.refreshMobs() } }; return 0 }
         val mobs = pack.join()
         val spots = mobs?.let { RoomMobPlan.of(it, plan, pick) }.orEmpty()
         for (s in spots) add(level, s)

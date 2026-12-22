@@ -22,6 +22,8 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
     private val hits = ArrayList<Hit>()
     private var clipTop = Int.MIN_VALUE
     private var clipBottom = Int.MAX_VALUE
+    private var clipLeft = Int.MIN_VALUE
+    private var clipRight = Int.MAX_VALUE
     protected var scroll = 0
     protected var contentH = 0
     protected var viewH = 0
@@ -58,11 +60,11 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
     protected fun scrolled(g: GuiGraphicsExtractor, x: Int, y: Int, w: Int, h: Int, body: (top: Int) -> Int) {
         viewH = h
         scroll = scroll.coerceIn(0, max(0, contentH - h))
-        clipTop = y; clipBottom = y + h
+        clipTop = y; clipBottom = y + h; clipLeft = x; clipRight = x + w
         g.enableScissor(x, y, x + w, y + h)
         contentH = body(y - scroll) - (y - scroll)
         g.disableScissor()
-        clipTop = Int.MIN_VALUE; clipBottom = Int.MAX_VALUE
+        clipTop = Int.MIN_VALUE; clipBottom = Int.MAX_VALUE; clipLeft = Int.MIN_VALUE; clipRight = Int.MAX_VALUE
         if (contentH > h) {
             val thumb = max(20, h * h / contentH)
             val at = y + (h - thumb) * scroll / (contentH - h)
@@ -71,10 +73,10 @@ abstract class RoomUi(title: String, protected val previous: Screen?) : Screen(C
         }
     }
 
-    protected fun over(x: Int, y: Int, w: Int, h: Int) = mouseX in x until x + w && mouseY in y until y + h && mouseY in clipTop until clipBottom
+    protected fun over(x: Int, y: Int, w: Int, h: Int) = mouseX in x until x + w && mouseY in y until y + h && mouseY in clipTop until clipBottom && mouseX in clipLeft until clipRight
 
     protected fun area(x: Int, y: Int, w: Int, h: Int, about: String? = null, click: (right: Boolean) -> Unit): Boolean {
-        hits += Hit(x, max(y, clipTop), w, min(y + h, clipBottom) - max(y, clipTop), click)
+        hits += Hit(max(x, clipLeft), max(y, clipTop), min(x + w, clipRight) - max(x, clipLeft), min(y + h, clipBottom) - max(y, clipTop), click)
         return over(x, y, w, h).also { if (it) tip = about }
     }
 

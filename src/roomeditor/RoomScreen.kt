@@ -6,6 +6,7 @@ import com.adm.features.impl.dungeon.dungeonwaypoints.DungeonWaypoints
 import com.adm.features.impl.dungeon.dungeonwaypoints.RouteRules
 import com.adm.features.impl.dungeon.dungeonwaypoints.TextPromptScreen
 import com.adm.features.impl.dungeon.dungeonwaypoints.WaypointStore
+import com.engineerclient.EngineerClient
 import com.engineerclient.dungeon.SecretWaypoints
 import com.engineerclient.dungeonpack.pack.rooms.RoomPack
 import com.engineerclient.p3sim.Fight
@@ -24,14 +25,15 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
 
     private val here get() = RoomEditor.plan?.name == room
 
-    override fun init() { if (!WaypointStore.loaded) WaypointStore.reloadIfChanged() }
+    override fun init() { if (WaypointStore.editable(room) == null) WaypointStore.reloadIfChanged() }
 
     override fun draw(g: GuiGraphicsExtractor) {
         val pack = SecretWaypoints.pack ?: return g.centeredText(font, "Loading rooms...", width / 2, height / 2, GREY)
         val design = pack.designsByName(room).firstOrNull() ?: return g.centeredText(font, "No such room: $room", width / 2, height / 2, GREY)
         val x = winX + 10
         val y = winY + 10
-        photo(g, pack, design, x, y, LEFT_W, 120)
+        photo(g, pack, design, x, y, LEFT_W, 107)
+        if (here) button(g, "New Photo", x + LEFT_W - 60, y, 60, "Takes the room's photo from where you stand and look.") { mc.gui.setScreen(null); RoomPhotos.retake(room) }
         g.centeredText(font, "§l$room", x + LEFT_W / 2, y + 126, -1)
         g.centeredText(font, about(design), x + LEFT_W / 2, y + 138, GREY)
         g.centeredText(font, "§8Pack: ${fit(DungeonWaypoints.editPackId, LEFT_W - 40)}", x + LEFT_W / 2, y + 150, -1)
@@ -100,7 +102,7 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         g.text(font, "§7Always Shown §8$shared waypoint${if (shared == 1) "" else "s"}", x + 5, y + 4, -1)
         button(g, if (on) "§aEditing" else "Edit", x + w - 134, y, 48, "Clicks in the room place waypoints every route shows.") { edit(pack, null) }
         if (shared > 0) button(g, "To Route", x + w - 82, y, 82, "Makes one route of these $shared waypoints, in the order they were placed.") {
-            ask("Route Name") { name -> RouteRules.adopt(list, name); RoomEditor.forgetDraft(room, name); WaypointStore.roomEdited(room); mc.gui.setScreen(this) }
+            ask("Route Name") { name -> WaypointStore.editable(room)?.let { RoomEditor.adopt(room, it, name); WaypointStore.roomEdited(room) }; mc.gui.setScreen(this) }
         }
         return y + BUTTON_H
     }
@@ -150,7 +152,13 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
     }
 
     private fun ask(title: String, then: (String) -> Unit) {
-        mc.gui.setScreen(TextPromptScreen(title) { text -> val name = text.trim(); if (name.isEmpty()) mc.gui.setScreen(this) else then(name) })
+        mc.gui.setScreen(TextPromptScreen(title, { mc.gui.setScreen(this) }) { text ->
+            val name = text.trim()
+            // a route without steps may take the shared waypoints
+            val taken = WaypointStore.editable(room)?.any { it.route == name } == true
+            if (taken) EngineerClient.msg("§cThis room already has a route named $name.")
+            if (name.isEmpty() || taken) mc.gui.setScreen(this) else then(name)
+        })
     }
 
     override fun removed() {

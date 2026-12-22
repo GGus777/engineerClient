@@ -9,7 +9,7 @@ import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.Identifier
 import java.util.concurrent.CompletableFuture
 
-// Room photos as textures, made when first drawn; the oldest go past MAX, all of them when the room screens close. Client thread.
+// Room photos (RoomPhotos; none yet: drawn from the room's blocks) as textures, made when first drawn; the oldest go past MAX, all of them when the room screens close. Client thread.
 object RoomImages {
     class Image(val id: Identifier, val w: Int, val h: Int)
 
@@ -20,7 +20,7 @@ object RoomImages {
     fun of(pack: RoomPack, design: RoomDesign): Image? {
         ready[design.id]?.let { return it }
         if (!asked.add(design.id)) return null
-        CompletableFuture.supplyAsync { RoomPicture.photo(pack.volume(design) ?: error("no blocks")) }.whenComplete { p, t ->
+        CompletableFuture.supplyAsync { RoomPhotos.file(design.name)?.let { f -> runCatching { RoomPhotos.read(f) }.getOrNull() } ?: drawn(pack, design) }.whenComplete { p, t ->
             mc.execute {
                 if (p == null) EngineerClient.logger.warn("[ROOMEDITOR][NO_PHOTO] design=${design.id}", t)
                 else if (design.id in asked) ready[design.id] = upload(design.id, p)
@@ -28,6 +28,11 @@ object RoomImages {
             }
         }
         return null
+    }
+
+    private fun drawn(pack: RoomPack, design: RoomDesign): RoomPicture {
+        val from = RoomVariants.variants(pack, design.name).first { it.version.design == design.id }
+        return RoomView(RoomPlan.of(pack, design.name, from, true) ?: error("no plan")).picture(RoomPhotos.W / 2, RoomPhotos.H / 2)
     }
 
     private fun upload(design: String, p: RoomPicture): Image {

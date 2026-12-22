@@ -63,7 +63,7 @@ class RoomPlanTest {
             val s = v.door.slot(p.placement)!!
             val before = DungeonFrame.slotTiles(s.axis, s.tx, s.tz).let { (a, b) -> if (a in p.placement.tiles()) b else a }
             val far = p.placement.tiles().last()
-            assertEquals(v.door, RoomVariants.doorFrom(p.design, p.placement, listOf(before), DungeonFrame.tileCentre(far.x) + 0.5, DungeonFrame.tileCentre(far.z) + 0.5), "$n ${v.key}")
+            assertEquals(v.door, RoomVariants.doorFrom(p.design, p.placement, listOf(before), DungeonFrame.tileCentre(far.x) + 0.5, DungeonFrame.tileCentre(far.z) + 0.5, joined = { a, b -> before in listOf(a, b) && v.door.tile.let { p.placement.worldTileOf(it.x, it.z) } in listOf(a, b) }), "$n ${v.key}")
         }
     }
 

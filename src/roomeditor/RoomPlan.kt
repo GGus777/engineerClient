@@ -36,7 +36,7 @@ class RoomPlan(val name: String, val variant: RoomVariant, val instance: RoomIns
 
         private fun kind(design: RoomDesign) = if (design.type == "entrance") DoorKind.ENTRANCE else DoorKind.NORMAL
 
-        private fun spawn(room: RoomInstance, door: RoomDoor): Spawn {
+        fun spawn(room: RoomInstance, door: RoomDoor): Spawn {
             val p = room.placement
             val (x, z) = door.spot(p)
             val (dx, dz, yaw) = when (DoorGeometry.turn(door.side, p.quarterTurns)) {

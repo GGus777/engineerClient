@@ -31,35 +31,60 @@ object RoomEditor {
 
     val plan: RoomPlan? get() = build?.plan
     val active: Boolean get() = build != null
-    val editing: Boolean get() = active && !testing
+    // client: a world of our own for sure, whatever the server thread left behind
+    val here: Boolean get() = active && P3Sim.localSim
+    val editing: Boolean get() = here && !testing
 
-    // routes without a step yet, by room: a pack only knows routes by their steps. Value = variants given to it meanwhile
-    private val drafts = HashMap<String, LinkedHashMap<String, LinkedHashSet<String>>>()
+    private class Draft { val variants = LinkedHashSet<String>(); var fallback = false }
 
-    fun routes(room: String): List<String> = (WaypointStore.editable(room)?.let(RouteRules::names).orEmpty() + drafts[room]?.keys.orEmpty()).distinct()
+    // routes without a step yet, by pack and room: a pack only knows routes by their steps, so what was given to one meanwhile waits here
+    private val allDrafts = HashMap<Pair<String, String>, LinkedHashMap<String, Draft>>()
+    private fun drafts(room: String) = allDrafts[DungeonWaypoints.editPackId to room]
+    private fun draft(room: String, name: String) = allDrafts.getOrPut(DungeonWaypoints.editPackId to room) { LinkedHashMap() }.getOrPut(name) { Draft() }
+
+    fun routes(room: String): List<String> = (WaypointStore.editable(room)?.let(RouteRules::names).orEmpty() + drafts(room)?.keys.orEmpty()).distinct()
 
     fun newRoute(room: String, name: String) {
-        if (name !in routes(room)) drafts.getOrPut(room) { LinkedHashMap() }[name] = LinkedHashSet()
+        if (name !in routes(room)) draft(room, name)
         route = name
     }
 
     fun assigned(room: String, variant: String): String? =
-        WaypointStore.editable(room)?.let { RouteRules.assigned(it, variant) } ?: drafts[room]?.entries?.firstOrNull { variant in it.value }?.key
+        WaypointStore.editable(room)?.let { RouteRules.assigned(it, variant) } ?: drafts(room)?.entries?.firstOrNull { variant in it.value.variants }?.key
 
     fun assign(room: String, variant: String, name: String?) {
         val list = WaypointStore.editable(room) ?: return
-        drafts[room]?.forEach { (n, variants) -> if (n == name) variants += variant else variants -= variant }
+        drafts(room)?.forEach { (n, d) -> if (n == name) d.variants += variant else d.variants -= variant }
         RouteRules.assign(list, variant, name)
         WaypointStore.roomEdited(room)
     }
 
-    fun forgetDraft(room: String, name: String) { drafts[room]?.remove(name) }
+    fun forgetDraft(room: String, name: String) { drafts(room)?.remove(name) }
 
     // w as the next step of a route (null = no route)
     fun addStep(room: String, list: MutableList<DungeonWaypoint>, w: DungeonWaypoint, name: String?) {
         RouteRules.add(list, w, name)
-        val variants = drafts[room]?.remove(name) ?: return
-        for (v in variants) RouteRules.assign(list, v, name)
+        settleDraft(room, list, name ?: return)
+    }
+
+    private fun settleDraft(room: String, list: MutableList<DungeonWaypoint>, name: String) {
+        val d = drafts(room)?.remove(name) ?: return
+        for (v in d.variants) RouteRules.assign(list, v, name)
+        if (d.fallback) RouteRules.setFallback(list, name)
+    }
+
+    // a route's last step: its doors and default stay for the next one
+    fun removeStep(room: String, list: MutableList<DungeonWaypoint>, w: DungeonWaypoint): Boolean {
+        if (!RouteRules.remove(list, w)) return false
+        val name = w.route ?: return true
+        if (list.none { it.route == name }) draft(room, name).let { it.variants += w.entries.orEmpty(); it.fallback = w.fallback == true }
+        return true
+    }
+
+    // every waypoint without a route -> one route
+    fun adopt(room: String, list: MutableList<DungeonWaypoint>, name: String) {
+        RouteRules.adopt(list, name)
+        settleDraft(room, list, name)
     }
 
     fun open(name: String, variant: RoomVariant, route: String?) {

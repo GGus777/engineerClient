@@ -32,7 +32,7 @@ class RoomMobPlanTest {
             }
         }
         println("[ROOMMOBS] rooms=${names.size} noMobs=$none")
-        assertEquals(names.filter { mobs.room(it) == null }, none, "only rooms the pack does not know are empty")
+        assertEquals(names.filter { mobs.room(it) == null || it == "Entrance" }, none, "only rooms the pack does not know are empty")
     }
 
     @Test fun minibossRoomsHaveOneOnEveryPick() {

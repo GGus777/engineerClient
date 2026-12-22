@@ -17,6 +17,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
     private var search = ""
     private var show = Show.ALL
     private var rooms: List<RoomDesign> = emptyList()
+    private var filledAt = -1
 
     override fun init() {
         if (!WaypointStore.loaded) WaypointStore.reloadIfChanged()
@@ -31,6 +32,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
 
     private fun fill() {
         val pack = SecretWaypoints.pack ?: return
+        filledAt = WaypointStore.revision
         rooms = pack.designs.distinctBy { it.name }.sortedBy { it.name }.filter { d ->
             d.name.contains(search.trim(), ignoreCase = true) && (show == Show.ALL || (show == Show.WITH) == RoomEditor.routes(d.name).isNotEmpty())
         }
@@ -40,7 +42,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         g.text(font, "§lRoom Editor", winX + 10, winY + 13, -1)
         button(g, show.label, winX + 246, winY + 9, 90, "Which rooms are listed. Click: next.") { show = Show.entries[(show.ordinal + 1) % Show.entries.size]; scroll = 0; fill() }
         val pack = SecretWaypoints.pack ?: return g.centeredText(font, "Loading rooms...", width / 2, height / 2, GREY)
-        if (rooms.isEmpty() && search.isBlank() && show == Show.ALL) fill()
+        if (filledAt != WaypointStore.revision) fill()
         g.text(font, "§7${rooms.size} rooms", winX + winW - 12 - font.width("${rooms.size} rooms"), winY + 13, -1)
         if (rooms.isEmpty()) return g.centeredText(font, "No room found", width / 2, height / 2, GREY)
         val x0 = winX + 10
@@ -67,7 +69,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
 
     private companion object {
         const val CARD_W = 117
-        const val PHOTO_H = 78
+        const val PHOTO_H = 62
         const val CARD_H = PHOTO_H + 42
         const val GAP = 6
     }

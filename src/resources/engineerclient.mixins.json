@@ -124,6 +124,7 @@
     "PerformanceClickMixin",
     "GamePerfMixin",
     "GamePerfRenderMixin",
+    "RoomPhotoMixin",
     "HudOverlayMixin",
     "ScreenTweaksGameRendererMixin",
     "ScreenEffectOverlayMixin",

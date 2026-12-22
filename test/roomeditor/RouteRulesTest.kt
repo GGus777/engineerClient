@@ -87,6 +87,12 @@ class RouteRulesTest {
         for (k in listOf("route", "order", "entries", "fallback", "long")) assertFalse("\"$k\"" in json, k)
     }
 
+    @Test fun equalStepsKeepTheirOwnNumbers() {
+        val l = ArrayList(listOf(wp(1), wp(2), wp(2)).map { it.copy(route = "A") })
+        assertTrue(RouteRules.remove(l, l[0]))
+        assertEquals(listOf(1, 2), l.map { it.order })
+    }
+
     @Test fun routesSurviveSaving() {
         val l = room()
         RouteRules.assign(l, "0,0,N", "B"); RouteRules.setFallback(l, "A")
