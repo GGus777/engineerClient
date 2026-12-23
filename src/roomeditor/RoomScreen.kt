@@ -234,8 +234,9 @@ class RoomScreen(private val room: String, previous: Screen?) : RoomUi(room, pre
         val shared = list.count { it.route == null }
         val on = here && RoomEditor.route == null
         g.fill(x, y, x + w, y + BUTTON_H, if (on) 0x3055FF55 else 0x0CFFFFFF)
-        g.text(font, fit("Always Shown", w - 200) + " §8$shared", x + 5, y + 4, -1)
+        g.text(font, fit("Always Shown", w - 230) + " §8$shared", x + 5, y + 4, -1)
         button(g, if (on) "§aEditing" else "Edit", x + w - 134, y, 48, "Middle clicks in the room place waypoints every route shows.") { edit(pack, null) }
+        button(g, "Secrets", x + w - 182, y, 44, "Marks this room's secrets here, those not marked yet.") { SecretPoints.addTo(listOf(room)) }
         if (shared > 0) button(g, "To Route", x + w - 82, y, 82, "Makes one route of these $shared waypoints, in the order they were placed.") {
             ask("Route Name") { name -> WaypointStore.editable(room)?.let { RoomEditor.adopt(room, it, name); WaypointStore.roomEdited(room) } }
         }

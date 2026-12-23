@@ -66,7 +66,7 @@ object SecretSpots {
     }
 
     // as RouteCover: x ids are extras unless the room's total needs them. Neither fits: what a Redstone Key opens is an extra (Golden Oasis)
-    private fun counted(d: DesignSecrets): List<SecretSite> {
+    internal fun counted(d: DesignSecrets): List<SecretSite> {
         val own = d.sites.filter { !it.id.startsWith('x') }
         return if (own.size == d.max) own else if (d.sites.size == d.max) d.sites else d.sites.filter { it.spawn != SecretSpawn.USE }
     }
@@ -117,9 +117,7 @@ object RoomSecrets {
     fun start(plan: RoomPlan) {
         val d = SecretPack.bundled.design(plan.instance.design.id) ?: return
         room = plan.instance; design = d
-        for (at in SecretSpots.cleared(plan.instance, d)) Blocks.get(at)?.let { if (SecretSpots.isBaked(name(it))) put(at, B.AIR.defaultBlockState()) }
-        // the capture of Golden Oasis lacks it
-        d.key?.let { RoomSpots.world(plan.instance, it.socket) }?.let { if (Blocks.get(it)?.isAir == true) put(it, B.REDSTONE_BLOCK.defaultBlockState()) }
+        clear(plan.instance, d)
         val spots = SecretSpots.of(plan.instance, d)
         real = spots
         for (s in spots) when (s.spawn) {
@@ -128,6 +126,27 @@ object RoomSecrets {
             SecretSpawn.USE -> {}
         }
         EngineerClient.logger.info("[ROOMEDITOR][SECRETS] room={} max={} sites={} waiting={}", plan.name, d.max, spots.size, waiting.size)
+    }
+
+    // while creating: all of them at once, to look at. Nothing to take, bats hang still
+    fun show(plan: RoomPlan) {
+        val d = SecretPack.bundled.design(plan.instance.design.id) ?: return
+        val level = Sim.level
+        clear(plan.instance, d)
+        val turn = plan.instance.placement.quarterTurns.mod(4)
+        for (s in SecretSpots.of(plan.instance, d)) when (s.type) {
+            SecretType.ITEM -> SecretItem(level, s.pos.x + 0.5, s.pos.y.toDouble(), s.pos.z + 0.5, stack(level)).let { it.deltaMovement = Vec3.ZERO; it.isNoGravity = true; add(it) }
+            SecretType.BAT -> makeBat(level, s).let { it.setNoAi(true); it.isNoGravity = true; add(it) }
+            SecretType.KEY -> for ((p, turns) in d.key?.skulls.orEmpty()) head(RoomSpots.world(plan.instance, p), "minecraft:player_head[rotation=${turns[turn]}]", KEY_ID, KEY_SKIN)
+            SecretType.ESSENCE -> head(s.pos, s.state!!, ESSENCE_ID, ESSENCE_SKIN)
+            SecretType.CHEST, SecretType.LOCKED_CHEST -> put(s.pos, BlockStates.parse(s.state!!))
+        }
+    }
+
+    private fun clear(room: RoomInstance, d: DesignSecrets) {
+        for (at in SecretSpots.cleared(room, d)) Blocks.get(at)?.let { if (SecretSpots.isBaked(name(it))) put(at, B.AIR.defaultBlockState()) }
+        // the capture of Golden Oasis lacks it
+        d.key?.let { RoomSpots.world(room, it.socket) }?.let { if (Blocks.get(it)?.isAir == true) put(it, B.REDSTONE_BLOCK.defaultBlockState()) }
     }
 
     // before the room's blocks are laid again: that puts back what stood in these places
@@ -253,13 +272,18 @@ object RoomSecrets {
     }
 
     // hangs under a block and flies off when you come near: vanilla's own bat
-    private fun bat(level: ServerLevel, s: SecretSpots.Spot) {
+    private fun makeBat(level: ServerLevel, s: SecretSpots.Spot): SecretBat {
         val up = s.pos.above()
         val hangs = level.getBlockState(up).isRedstoneConductor(level, up)
         val bat = SecretBat(level)
         bat.isResting = hangs
         bat.setPersistenceRequired()
         bat.snapTo(s.pos.x + 0.5, s.pos.y + if (hangs) 0.1 else 0.5, s.pos.z + 0.5, 0f, 0f)
+        return bat
+    }
+
+    private fun bat(level: ServerLevel, s: SecretSpots.Spot) {
+        val bat = makeBat(level, s)
         add(bat)
         RoomCombat.addOneHit(bat) {
             // the mod hears a secret bat by this volume

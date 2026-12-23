@@ -264,6 +264,8 @@ object RoomEditor {
         toStart(p)
         mode(p)
         refreshMobs()
+        // again after a respawn: not twice
+        if (!testing) plan?.let { RoomSecrets.reset(); RoomSecrets.show(it) }
         Fight.later(20, "room editor welcome") {
             Sim.note("§f${plan?.name}§7. Middle click: place a waypoint, or open the one you look at. §f${RoomEditorModule.testKey.value.displayName.string}§7: test the route. §f${keyName(RoomEditorModule.undoKey)}§7: undo. Nether Star or /roomeditor: doors and routes.")
         }
@@ -319,6 +321,7 @@ object RoomEditor {
         RoomMechanics.reset()
         val n = blocks?.end(now(level), put(level, room)) ?: 0
         SimItems.roomTry(false)
+        RoomSecrets.show(room.plan)
         place?.let { Sim.tp(p, it.pos.x, it.pos.y, it.pos.z, it.yaw, it.pitch) }
         place = null
         EngineerClient.logger.info("[ROOMEDITOR][CREATE] room={} blocksBack={}", room.plan.name, n)

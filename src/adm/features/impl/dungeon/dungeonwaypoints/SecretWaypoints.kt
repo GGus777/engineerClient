@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.AbstractSkullBlock
 import net.minecraft.world.level.block.ChestBlock
 import net.minecraft.world.level.block.LeverBlock
 import net.minecraft.world.level.block.TrappedChestBlock
+import net.minecraft.world.level.block.WallSkullBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
 
@@ -113,6 +114,8 @@ object SecretWaypoints {
     internal fun onBlock(pos: BlockPos, old: BlockState, updated: BlockState) {
         if (!mc.isSameThread) return
         if (old.block is AbstractSkullBlock && updated.isAir) found(pos, SecretKind.ESSENCE, SecretKind.KEY)
+        // the Redstone Key put on its block, on top or on a side
+        else if (old.isAir && updated.block is AbstractSkullBlock) found(if (updated.hasProperty(WallSkullBlock.FACING)) pos.relative(updated.getValue(WallSkullBlock.FACING).opposite) else pos.below(), SecretKind.KEY_SOCKET)
         else if (old.block is LeverBlock && updated.block is LeverBlock && old.getValue(LeverBlock.POWERED) != updated.getValue(LeverBlock.POWERED)) found(pos, SecretKind.LEVER)
     }
 
@@ -140,9 +143,10 @@ object SecretWaypoints {
         if (!DungeonUtils.inClear || RoomEditor.editing) return null
         val room = roomOf(pos) ?: return null
         val list = WaypointView.active(room)
-        val hit = WaypointRules.nearest(list, kinds, room.getRelativeCoords(pos), reach) ?: return null
+        val all = WaypointRules.taken(list, kinds, room.getRelativeCoords(pos), reach)
+        val hit = all.firstOrNull() ?: return null
         hit.isClicked = true
-        val with = WaypointRules.linked(list, hit).filter { !it.isClicked }
+        val with = (all.drop(1) + all.flatMap { WaypointRules.linked(list, it) }).filter { it !== hit && !it.isClicked }.distinctBy { System.identityHashCode(it) }
         for (w in with) w.isClicked = true
         room.data?.name?.let { NextStep.reached(it, hit, passes) }
         WaypointStore.changed()

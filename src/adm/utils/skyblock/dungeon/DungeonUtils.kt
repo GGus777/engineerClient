@@ -215,6 +215,8 @@ object DungeonUtils {
     private const val WITHER_ESSENCE_ID = "2865274b-3097-394e-8149-ec629c72d850"
     private const val REDSTONE_KEY = "fed95410-aba1-39df-9b95-1d4f361eb66e"
 
+    fun isRedstoneKey(pos: BlockPos): Boolean = (mc.level?.getBlockEntity(pos) as? SkullBlockEntity)?.ownerProfile?.partialProfile()?.id?.toString() == REDSTONE_KEY
+
     fun isSecret(state: BlockState, pos: BlockPos): Boolean = when {
         state.block.equalsOneOf(Blocks.CHEST, Blocks.TRAPPED_CHEST, Blocks.LEVER) -> true
         state.block is SkullBlock ->

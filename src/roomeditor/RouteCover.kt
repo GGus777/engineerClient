@@ -33,8 +33,9 @@ object RouteCover {
 
     // Pure. sites = where every secret is, null = not all known
     fun cover(list: List<DungeonWaypoint>, route: String?, total: Int, sites: List<Site>?): Cover {
-        val shown = list.filter { RouteRules.shows(it, route) }
-        if (sites == null) return Cover(shown.filter { it.isSecret && it.secretKind != SecretKind.LEVER }.distinctBy { it.blockPos }.size.coerceAtMost(total), total, null)
+        // always shown secrets mark them all: they say nothing of what the route goes by
+        val shown = list.filter { RouteRules.shows(it, route) && (route == null || it.route != null || !it.isSecret || it.secretKind == null) }
+        if (sites == null) return Cover(shown.filter { it.isSecret && it.secretKind != SecretKind.LEVER && it.secretKind != SecretKind.KEY_SOCKET }.distinctBy { it.blockPos }.size.coerceAtMost(total), total, null)
         // closest first: a waypoint stands for one secret
         val pairs = sites.flatMap { s -> shown.filter { on(it, s) }.map { Triple(s, it.blockPos, it.blockPos.distSqr(s.pos)) } }.sortedBy { it.third }
         val found = HashSet<Site>()

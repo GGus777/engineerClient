@@ -1319,6 +1319,8 @@ object SimItems {
             }
         }
         if (RoomEditor.testing) RoomSecrets.click(pos, hitFace)
+        // creating: a lever stays as it is
+        else if (RoomEditor.active && Sim.level.getBlockState(pos).block is LeverBlock) return InteractionResult.SUCCESS
         if (RoomEditor.active && id != null && id in BOOMS) {
             val of = RoomEditor.tries
             Fight.afterPing("superboom") { Fight.later(1, "superboom") { if (of == RoomEditor.tries) superboom(p, id, pos, hitFace) } }

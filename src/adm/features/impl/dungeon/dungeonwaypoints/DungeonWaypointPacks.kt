@@ -71,11 +71,21 @@ internal object WaypointStore {
 
     fun roomEdited(room: DungeonRoom) { roomEdited(room.data?.name ?: return) }
 
-    fun roomEdited(name: String) {
+    fun roomEdited(name: String) = roomsEdited(listOf(name))
+
+    // one save for all of them
+    fun roomsEdited(names: Collection<String>) {
         val packId = DungeonWaypoints.editPackId
         // not read (pack just switched): saving would replace the file with nothing
-        if (!loaded || packs[packId] == null) { EngineerClient.logger.warn("[WAYPOINTS][SAVE_SKIPPED] pack=$packId room=$name loaded=$loaded"); return }
+        if (!loaded || packs[packId] == null) { EngineerClient.logger.warn("[WAYPOINTS][SAVE_SKIPPED] pack=$packId rooms=$names loaded=$loaded"); return }
         edits.incrementAndGet()
+        for (name in names) merge(packId, name)
+        changed()
+        val selected = DungeonWaypoints.selectedPackIds.toList()
+        WaypointPackFileUtils.saveLater(packId, editPackCopy()) { loadedStamp = WaypointPackFileUtils.stamp(selected) }
+    }
+
+    private fun merge(packId: String, name: String) {
         val list = ArrayList<DungeonWaypoint>()
         for (id in DungeonWaypoints.selectedPackIds) packs[id]?.get(name)?.let { list.addAll(it) }
         for (waypoint in list) waypoint.isClicked = false
@@ -86,9 +96,6 @@ internal object WaypointStore {
             val before = history.now
             if (history.edited(state(name, own))) RoomEditor.onEdit(name, before.waypoints, own)
         }
-        changed()
-        val selected = DungeonWaypoints.selectedPackIds.toList()
-        WaypointPackFileUtils.saveLater(packId, editPackCopy()) { loadedStamp = WaypointPackFileUtils.stamp(selected) }
     }
 
     fun editPackCopy(): PackRooms {

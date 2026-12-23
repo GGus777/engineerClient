@@ -207,11 +207,14 @@ object DungeonWaypoints : Module(
         val warps get() = this == ETHERWARP || this == TP || this == BREAKWARP
     }
 
-    enum class SecretKind {
-        CHEST, ITEM, BAT, ESSENCE, LEVER, KEY;
+    // names = saved. KEY_SOCKET = where the Redstone Key goes: that counts, not picking it up
+    enum class SecretKind(private val shown: String? = null) {
+        CHEST, ITEM, BAT, ESSENCE, LEVER, KEY("Redstone Key"), KEY_SOCKET;
+
+        override fun toString() = shown ?: name
 
         companion object {
-            val CLICKED = setOf(CHEST, ESSENCE, LEVER, KEY)
+            val CLICKED = setOf(CHEST, ESSENCE, LEVER, KEY, KEY_SOCKET)
             val ITEMS = setOf(ITEM)
             val BATS = setOf(BAT)
         }

@@ -120,7 +120,8 @@ object EventDispatcher {
         }
 
         on<BlockInteractEvent> {
-            if (!DungeonUtils.inDungeons) return@on
+            // creating in the Room Editor: secrets are only to look at
+            if (!DungeonUtils.inDungeons || com.engineerclient.roomeditor.RoomEditor.editing) return@on
             val blockState = mc.level?.getBlockState(pos) ?: return@on
             if (blockState.block is SkullBlock) {
                 val distance = mc.player?.eyePosition?.distanceToSqr(Vec3(pos)) ?: return@on

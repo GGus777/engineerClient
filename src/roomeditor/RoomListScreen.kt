@@ -128,6 +128,8 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
         }
         chip(if (view.sort == RoomSort.NAME) (if (view.down) "Z-A" else "A-Z") else if (view.down) "Descending" else "Ascending", "Turns the order round.", y = y1) { show(view.copy(down = !view.down)) }
 
+        chip(SecretPoints.label, SecretPoints.ABOUT, SecretPoints.asked, y1) { SecretPoints.click() }
+
         val y2 = y1 + BUTTON_H + 4
         val resetW = font.width("Reset") + 12
         val resetX = winX + winW - 12 - resetW
@@ -157,6 +159,7 @@ class RoomListScreen(previous: Screen?) : RoomUi("Room Editor", previous) {
 
     override fun removed() {
         super.removed()
+        SecretPoints.leave()
         ModuleManager.saveModule(RoomEditorModule)
     }
 

@@ -104,6 +104,14 @@ object WaypointRules {
     fun nearest(list: List<DungeonWaypoint>, kinds: Set<SecretKind>, at: BlockPos, reach: (DungeonWaypoint) -> Int): DungeonWaypoint? =
         list.filter { takes(it, kinds) && !it.isClicked && it.blockPos.distSqr(at) <= reach(it) }.minByOrNull { it.blockPos.distSqr(at) }
 
+    // What one pickup takes, the first being the step done. A route's own step and an always shown waypoint may both mark the secret
+    fun taken(list: List<DungeonWaypoint>, kinds: Set<SecretKind>, at: BlockPos, reach: (DungeonWaypoint) -> Int): List<DungeonWaypoint> {
+        val hit = nearest(list, kinds, at, reach) ?: return emptyList()
+        val other = nearest(list.filter { (it.route == null) != (hit.route == null) }, kinds, at, reach)?.takeIf { it.blockPos.distSqr(hit.blockPos) <= SAME_SECRET } ?: return listOf(hit)
+        return if (hit.route == null) listOf(other, hit) else listOf(hit, other)
+    }
+    private const val SAME_SECRET = 9
+
     // null kind = any secret, as before kinds
     fun takes(w: DungeonWaypoint, kinds: Set<SecretKind>): Boolean = w.isSecret && (w.secretKind == null || w.secretKind in kinds)
 }

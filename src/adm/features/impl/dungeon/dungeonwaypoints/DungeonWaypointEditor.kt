@@ -338,10 +338,12 @@ internal object WaypointEditor {
         val rel = room.getRelativeCoords(pos)
         if (RoomEditor.editing) RoomEditor.moving?.let { return moveTo(room, own, it, pos, rel) }
         val old = ownAt(room, own, rel)
-        if (old != null) {
+        // a route takes its own step on an always shown secret; that one's page: while editing Always Shown
+        val secretOfAll = RoomEditor.editing && RoomEditor.route != null && old?.route == null && old?.isSecret == true && old.secretKind != null
+        if (old != null && !secretOfAll) {
             event.cancel()
             mc.gui.setScreen(WaypointScreen(room, own, old))
-        } else if (WaypointView.visible(room).any { it.blockPos == pos }) {
+        } else if (!secretOfAll && WaypointView.visible(room).any { it.blockPos == pos }) {
             modMessage("§eThat waypoint belongs to another active pack. Switch edit packs to change it.")
         } else if (RoomEditor.editing) {
             RoomEditor.addStep(room.data?.name ?: return, own, newWaypoint(rel, room.getRelativeAABB(boxAt(pos))), RouteView.routeOf(room), numbersNext())
@@ -406,7 +408,8 @@ internal object WaypointEditor {
     private fun secretKindAt(pos: BlockPos): SecretKind? = when (mc.level?.getBlockState(pos)?.block) {
         is ChestBlock -> SecretKind.CHEST
         is LeverBlock -> SecretKind.LEVER
-        is AbstractSkullBlock -> SecretKind.ESSENCE
+        is AbstractSkullBlock -> if (DungeonUtils.isRedstoneKey(pos)) SecretKind.KEY else SecretKind.ESSENCE
+        net.minecraft.world.level.block.Blocks.REDSTONE_BLOCK -> SecretKind.KEY_SOCKET
         else -> null
     }
 
