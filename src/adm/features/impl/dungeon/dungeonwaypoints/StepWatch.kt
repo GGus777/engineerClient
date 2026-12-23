@@ -9,6 +9,7 @@ import com.adm.features.impl.dungeon.map.tile.MapCheckmark
 import com.adm.utils.skyblock.dungeon.DungeonUtils
 import com.engineerclient.EngineerClient
 import com.engineerclient.roomeditor.RoomEditor
+import com.engineerclient.roomeditor.RoomSecrets
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
@@ -90,9 +91,10 @@ internal object StepWatch {
         }
     }
 
-    // a test has no items on the ground and no bats: you go where they would be
+    // where a test has no item or bat (none known there): you go where it would be
     private fun standIn(here: DungeonRoom, feet: Vec3) {
         for (watch in watches) for (s in watch.undone) {
+            if (if (s.w.secretKind == DungeonWaypoints.SecretKind.ITEM) RoomSecrets.hasItem(s.pos) else RoomSecrets.hasBat(s.pos)) continue
             if (!StepSignals.standsIn(s, feet) || !StepSignals.counts(s.w, watch.left.firstOrNull()?.w, watch.steps)) continue
             if (s.w.isSecret) {
                 s.w.isClicked = true

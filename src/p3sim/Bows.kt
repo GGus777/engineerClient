@@ -2,6 +2,7 @@ package com.engineerclient.p3sim
 
 import com.engineerclient.EngineerClient
 import com.engineerclient.roomeditor.RoomCombat
+import com.engineerclient.roomeditor.RoomSecrets
 import com.engineerclient.roomeditor.RoomEditorModule
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
@@ -250,8 +251,8 @@ object Bows {
             val phase = (now - grid).mod(20)
             if (pieces > 0 && stacks > 0 && now >= nextLoss) { stacks--; nextLoss += period }
             if (phase % 10 != 0) return
-            if (stacks > 0) p.sendSystemMessage(Component.literal(if (stacks >= 10) "§6§l10⁑§r" else "§6$stacks⁑"), true)
-            else if (shown > 0) p.sendSystemMessage(Component.empty(), true)
+            if (stacks > 0) p.sendSystemMessage(Component.literal((if (stacks >= 10) "§6§l10⁑§r" else "§6$stacks⁑") + RoomSecrets.bar()), true)
+            else if (shown > 0) p.sendSystemMessage(Component.literal(RoomSecrets.bar()), true)
             shown = stacks
         }
     }

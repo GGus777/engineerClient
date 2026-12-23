@@ -55,10 +55,14 @@ object RoomMechanics {
         used.clear()
         falling.forEach { it.discard() }
         falling.clear()
+        RoomSecrets.reset()
     }
 
     // the world they were in is gone
-    fun forget() { used.clear(); falling.clear() }
+    fun forget() { used.clear(); falling.clear(); RoomSecrets.forget() }
+
+    // its chest is unlocked
+    fun isPulled(lever: BlockPos) = lever in used
 
     fun drop(k: Int): Double = FALL * (k - HANG).coerceAtLeast(0)
 
@@ -66,7 +70,7 @@ object RoomMechanics {
     fun pull(lever: BlockPos): Boolean {
         if (!RoomEditor.testing) return false
         val room = RoomEditor.plan ?: return false
-        val cells = RoomSpots.opens(room.instance, lever) ?: return false
+        val cells = RoomSpots.opens(room.instance, lever) ?: run { used += lever.immutable(); return false }
         if (!used.add(lever.immutable())) { Sim.chat("§cThis lever has already been used."); return true }
         com.engineerclient.p3sim.SimItems.vanillaLeverToggle(lever)
         Sim.chat("§cYou hear the sound of something opening...")

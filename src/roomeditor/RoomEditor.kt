@@ -308,6 +308,7 @@ object RoomEditor {
         val t0 = System.nanoTime()
         val n = (blocks ?: RoomTry(room.blocks, Blocks.AIR.defaultBlockState()).also { blocks = it }).start(tried.blocks, now(level), put(level, tried))
         SimItems.roomTry(true)
+        RoomSecrets.start(tried.plan)
         EngineerClient.logger.info("[ROOMEDITOR][TRY] room={} try={} blocksBack={} ms={}", room.plan.name, tries, n, (System.nanoTime() - t0) / 1_000_000)
     }
 
@@ -340,6 +341,7 @@ object RoomEditor {
 
     fun tick() {
         val room = plan ?: return
+        RoomSecrets.tick()
         for (p in Sim.players()) if (p.y < room.instance.volume.y0 - 10) toStart(p)
     }
 
@@ -394,6 +396,7 @@ object RoomEditor {
         moving = null
         RouteTimer.arm()
         spawned = null
+        RoomSecrets.forgetCount()
         WaypointStore.clearClicks()
         StepWatch.quiet()
         val room = plan?.name

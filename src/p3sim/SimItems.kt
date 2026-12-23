@@ -5,6 +5,7 @@ import com.engineerclient.EngineerClient.mc
 import com.engineerclient.roomeditor.RoomCombat
 import com.engineerclient.roomeditor.RoomEditor
 import com.engineerclient.roomeditor.RoomMechanics
+import com.engineerclient.roomeditor.RoomSecrets
 import com.engineerclient.roomeditor.RoomTool
 import com.engineerclient.p3sim.ClearItems
 import com.google.common.collect.ImmutableMultimap
@@ -1050,7 +1051,12 @@ object SimItems {
             if (simClient(level)) return@register if (entity is ItemFrame) InteractionResult.FAIL else InteractionResult.PASS
             if (!simServer(level) || player !is ServerPlayer) return@register InteractionResult.PASS
             var result: InteractionResult = InteractionResult.PASS
-            EngineerClient.safely("p3sim hit entity") { result = Sim.asPlayer(player) { useEntity(player, entity, left = true) } }
+            EngineerClient.safely("p3sim hit entity") {
+                result = Sim.asPlayer(player) {
+                    if (entity is net.minecraft.world.entity.ambient.Bat && RoomCombat.has(entity)) Fight.afterPing("room bat") { RoomCombat.hurt(entity, 1.0) }
+                    useEntity(player, entity, left = true)
+                }
+            }
             result
         }
     }
@@ -1312,6 +1318,7 @@ object SimItems {
                 return InteractionResult.SUCCESS
             }
         }
+        if (RoomEditor.testing) RoomSecrets.click(pos, hitFace)
         if (RoomEditor.active && id != null && id in BOOMS) {
             val of = RoomEditor.tries
             Fight.afterPing("superboom") { Fight.later(1, "superboom") { if (of == RoomEditor.tries) superboom(p, id, pos, hitFace) } }

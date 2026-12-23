@@ -30,13 +30,17 @@ object RoomCombat {
     // recorded: 0 health to gone, 19-21
     private const val DEATH_TICKS = 20
 
-    private class Mob(val arch: MobArchetype, val tag: ArmorStand?, val max: Double) { var hp = max }
+    private class Mob(val arch: MobArchetype?, val tag: ArmorStand?, val max: Double, val died: () -> Unit = {}) { var hp = max }
     private val mobs = IdentityHashMap<Entity, Mob>()
 
     fun health(arch: MobArchetype): Double = (arch.hp["F7"] ?: arch.hp.values.firstOrNull() ?: 1_000_000L).toDouble()
 
     fun add(e: LivingEntity, arch: MobArchetype, tag: ArmorStand?) { mobs[e] = Mob(arch, tag, health(arch)) }
-    fun clear() = mobs.clear()
+    // a secret bat: any hit kills it
+    fun addOneHit(e: LivingEntity, died: () -> Unit) { mobs[e] = Mob(null, null, 1.0, died) }
+    // the room's mobs; living bats stay, they are secrets
+    fun clear() { mobs.entries.removeIf { it.value.arch != null || it.key.isRemoved } }
+    fun forget() = mobs.clear()
 
     @JvmStatic fun has(e: Entity): Boolean = mobs.isNotEmpty() && !e.isRemoved && mobs.containsKey(e)
 
@@ -45,13 +49,14 @@ object RoomCombat {
     fun hurt(e: LivingEntity, damage: Double) {
         val m = mobs[e] ?: return
         m.hp = (m.hp - damage).coerceAtLeast(0.0)
-        MobTagText.of(m.arch, m.hp, m.max)?.let { m.tag?.customName = Sim.legacy(it) }
+        m.arch?.let { MobTagText.of(it, m.hp, m.max) }?.let { m.tag?.customName = Sim.legacy(it) }
         Sim.players().forEach { it.connection.send(ClientboundHurtAnimationPacket(e)) }
         if (m.hp > 0) return
         mobs.remove(e)
         // vanilla's own fall-over and puff
         e.health = 0f
         Fight.later(DEATH_TICKS, "room mob gone") { m.tag?.discard(); if (!e.isRemoved) e.discard() }
-        EngineerClient.logger.info("[ROOMEDITOR][KILL] mob={} left={}", m.arch.id, mobs.size)
+        EngineerClient.logger.info("[ROOMEDITOR][KILL] mob={} left={}", m.arch?.id ?: "bat", mobs.size)
+        m.died()
     }
 }

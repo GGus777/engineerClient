@@ -119,7 +119,7 @@ object RoomEditorMobs {
     }
 
     // the world they were in is gone
-    fun forget() { spawned.clear(); RoomCombat.clear() }
+    fun forget() { spawned.clear(); RoomCombat.forget() }
 
     // out of a blown-up crypt, whether the room's own mobs are shown or not
     fun crypt(level: ServerLevel, at: Vec3) {
