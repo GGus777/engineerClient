@@ -159,6 +159,7 @@ object DungeonWaypoints : Module(
             if (!WaypointStore.loaded) WaypointStore.reloadIfChanged()
             forgetRun()
         }
+        on<LevelEvent.Unload> { mc.execute { RouteTimer.forget() } }
         on<RoomEnterEvent> { RouteView.onEnter(room) }
         on<TickEvent.End> { RoomPhotos.tick(); RoomEditor.clientTick(); StepWatch.tick(); RouteTimer.tick() }
 
@@ -242,6 +243,7 @@ object DungeonWaypoints : Module(
         StepWatch.clear()
         RouteView.clear()
         RoomMarks.forgetRun()
+        RouteTimer.forget()
     }
 
     override fun onDisable() {

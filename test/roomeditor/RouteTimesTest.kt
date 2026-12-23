@@ -147,6 +147,66 @@ class RouteTimesTest {
         assertEquals("§a", RouteTimer.color(5, RouteTimer.Column(null, null, null)))
     }
 
+    // a walk point first is no step: tried from there, every step is still ahead
+    @Test fun startedFromAStepHasNoTotalEvenWithEveryStepAhead() {
+        val r = RouteRun(2, 0, whole = false)
+        r.set(0, 1000); r.set(1, 2000)
+        assertTrue(r.ends(2000))
+        assertNull(r.total)
+        assertEquals(listOf<Int?>(1000, 1000), r.splits())
+    }
+
+    @Test fun aLastBreakTheServerRefusesDoesNotEndTheRoute() {
+        val r = RouteRun(2, 0)
+        r.set(0, 1000); r.set(1, 2000)
+        assertFalse(r.ends(2050, settling = true))
+        r.set(1, null)
+        assertFalse(r.ends(9000))
+        r.set(1, 9500)
+        assertTrue(r.ends(10_000))
+        assertEquals(9500, r.total, "waiting for the answer isn't timed")
+    }
+
+    // the last step's own wait is over, but the block broken late may still be refused
+    @Test fun aSkippedBreakDoneLateIsWaitedForToo() {
+        val r = RouteRun(2, 0)
+        r.set(1, 1000); r.set(0, 2450)
+        assertFalse(r.ends(2500, settling = true))
+        r.set(0, null)
+        assertTrue(r.ends(2900))
+        assertNull(r.total)
+        assertTrue("t.run.ends(Int.MAX_VALUE)" !in java.io.File("src/roomeditor/RouteTimer.kt").readText(), "restarting at once doesn't take a refused block for done")
+    }
+
+    @Test fun aClickOfAnEarlierTestDoesNothingInTheNextOne() {
+        var ran = 0
+        val before = RoomEditor.tries
+        try {
+            val click = RoomEditor.thisTry { ran++ }
+            click(); assertEquals(1, ran)
+            RoomEditor.tries++
+            click(); assertEquals(1, ran)
+        } finally { RoomEditor.tries = before }
+        assertTrue("\"pet rod cast\", RoomEditor.thisTry" in java.io.File("src/p3sim/SimItems.kt").readText())
+        val fight = java.io.File("src/p3sim/Fight.kt").readText()
+        assertTrue("if (anyTry) run else com.engineerclient.roomeditor.RoomEditor.thisTry(run)" in fight && "{ if (phase === p) go() }" in fight)
+    }
+
+    @Test fun leavingTheWorldEndsTheTry() {
+        val src = java.io.File("src/adm/features/impl/dungeon/dungeonwaypoints/DungeonWaypoints.kt").readText()
+        assertTrue("on<LevelEvent.Unload> { mc.execute { RouteTimer.forget() } }" in src)
+        assertTrue("RouteTimer.forget()" in src.substringAfter("private fun forgetRun()").substringBefore("override fun"))
+    }
+
+    @Test fun onlyABreakJustMadeMayStillBeRefused() {
+        val l = route(ETHERWARP, BREAK)
+        val t = RouteTimer.Try(key.copy(ping = 100), "A", l, RouteRun(2, 0), null)
+        t.run.set(0, 1000); t.run.set(1, 1000)
+        assertEquals(listOf(false, true), l.indices.map { RouteTimer.unsettled(t, it, 1499) })
+        assertFalse(RouteTimer.unsettled(t, 1, 1500))
+        assertTrue("if (unsettled(t, i, at)) t.run.set(i, null)" in java.io.File("src/roomeditor/RouteTimer.kt").readText().substringAfter("fun stop()").substringBefore("record(t)"))
+    }
+
     // found in the game: a toggleable HUD is off until it is switched on
     @Test fun theSplitsHudStartsOn() {
         val src = java.io.File("src/adm/features/impl/dungeon/dungeonwaypoints/DungeonWaypoints.kt").readText()

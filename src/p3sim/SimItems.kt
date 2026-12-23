@@ -1140,7 +1140,7 @@ object SimItems {
         }
         // Broken on hit arrival, before your later moves: never a block you already walked into.
         if (held == "DUNGEONBREAKER") mine(p, at, stays = if (RoomEditor.active) v.getOrNull(5) == "1" else P3Sim.breakerPerma)
-        else Fight.afterPing("hit ignored") { sendBack() }
+        else Fight.afterPing("hit ignored", anyTry = true) { sendBack() }
     }
 
     // QuiverSimMixin (Player.getProjectile, client+server): Hypixel draws from quiver -> Last Breath w/o inventory arrows. null elsewhere.
@@ -1268,7 +1268,7 @@ object SimItems {
             in BOOMS -> {}
             in Bows.SHORTBOWS -> Bows.click(p, id, left = false)
             // Main: cast lands 1t after use_item; stand, splash, abilities, Autopet line, bobber together.
-            "PET_ROD" -> Fight.afterPing("pet rod") { Fight.later(1, "pet rod cast") { if (!p.isRemoved) castRod(p) } }
+            "PET_ROD" -> Fight.afterPing("pet rod") { Fight.later(1, "pet rod cast", RoomEditor.thisTry { if (!p.isRemoved) castRod(p) }) }
             else -> return InteractionResult.PASS
         }
         // Re-sync client stack (Infinileap = head, client may think it placed it).
